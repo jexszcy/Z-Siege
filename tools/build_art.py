@@ -233,6 +233,21 @@ def walk_rows(name: str, kinds: dict) -> dict:
     return {kind: [alone(art.crop(box)) for box in boxes[row * 4:row * 4 + 4]] for row, kind in enumerate(kinds)}
 
 
+def sprinter(walkers: list) -> list:
+    """The runner: the walker's top view made lean and flushed, shoulders twisting as it sprints.
+
+    The painted runners were stretched out side-on and read as crawling.
+    """
+    frames = []
+    for walker, twist in zip(walkers, (13, 0, -13, 0)):
+        r, g, b, a = walker.resize((round(walker.width * 1.1), round(walker.height * 0.74)),
+                                   Image.Resampling.LANCZOS).split()
+        flushed = Image.merge("RGBA", (r.point(lambda v: min(255, v * 118 // 100)), g.point(lambda v: v * 74 // 100),
+                                       b.point(lambda v: v * 70 // 100), a))
+        frames.append(flushed.rotate(twist, Image.Resampling.BICUBIC, expand=True))
+    return frames
+
+
 def build_zombies(theme: str) -> dict:
     frames = walk_rows(f"zombies_{theme}", KINDS) | walk_rows(f"mutants_{theme}", MUTANTS)
     frames |= walk_rows("skeleton", {"skeleton": SKELETON})
@@ -241,6 +256,7 @@ def build_zombies(theme: str) -> dict:
             frames[kind] = [frames[kind][i] for i in FRAMES[theme, kind]]
         if (theme, kind) in TURN:
             frames[kind] = [f.rotate(TURN[theme, kind], expand=True) for f in frames[kind]]
+    frames["runner"] = sprinter(frames["walker"])
     frames |= {name: frames["splitter"] for name in SPLITS}
     sizes = KINDS | MUTANTS | SPLITS | {"skeleton": SKELETON}
     return {kind: zombie_sheet(theme, kind, frames[kind], longest, row * 10 + 1)
