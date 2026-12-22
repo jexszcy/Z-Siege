@@ -1,0 +1,61 @@
+"""The whole map at a glance: walls, cover, barricades, every zombie and the player."""
+
+import pygame
+from pygame import Vector2
+
+import config
+from systems.world import World, heading
+
+SCALE = 4  # pixels per tile
+COLS, ROWS = config.MAP_SIZE
+RECT = pygame.Rect(config.WIDTH - COLS * SCALE - 16, 44, COLS * SCALE, ROWS * SCALE)
+
+ZOMBIES = {  # kind: (colour, dot radius)
+    "walker": ((120, 220, 90), 2),
+    "runner": ((255, 80, 80), 2),
+    "brute": ((200, 100, 255), 4),
+    "bloater": ((240, 230, 60), 3),
+}
+
+
+class MiniMap:
+    def __init__(self, world: World) -> None:
+        layout = world.map.layout
+        self.base = pygame.Surface(RECT.size, pygame.SRCALPHA)
+        self.base.fill((8, 10, 14, 200))
+        props = world.map.walls - layout.walls
+        for cells, colour in ((layout.interior, (52, 60, 56, 230)), (props, (130, 104, 76, 255)),
+                              (layout.walls, (190, 192, 200, 255))):
+            for x, y in cells:
+                self.base.fill(colour, (x * SCALE, y * SCALE, SCALE, SCALE))
+
+    @staticmethod
+    def point(world_pos: Vector2) -> Vector2:
+        return Vector2(RECT.topleft) + Vector2(world_pos) * (SCALE / config.TILE_SIZE)
+
+    def draw(self, screen: pygame.Surface, world: World) -> None:
+        screen.blit(self.base, RECT)
+
+        blink = pygame.time.get_ticks() % 400 < 200
+        for barricade in world.barricades:
+            ratio = barricade.hp / config.BARRICADE_HP
+            colour = (235, 160, 50) if ratio > 0.5 else (230, 110, 40) if ratio > 0 else (200, 40, 40)
+            if barricade.alarm and blink:
+                colour = (255, 255, 255)
+            for x, y in barricade.cells:
+                screen.fill(colour, (RECT.x + x * SCALE - 1, RECT.y + y * SCALE - 1, SCALE + 2, SCALE + 2))
+
+        for zombie in world.zombies:
+            colour, radius = ZOMBIES[zombie.kind.name]
+            pygame.draw.circle(screen, colour, self.point(zombie.pos), radius)
+
+        view = pygame.Rect(0, 0, config.WIDTH / config.ZOOM * SCALE / config.TILE_SIZE,
+                           config.HEIGHT / config.ZOOM * SCALE / config.TILE_SIZE)
+        view.center = self.point(world.player.pos)
+        pygame.draw.rect(screen, (110, 120, 140), view, 1)
+
+        here, angle = self.point(world.player.pos), world.player.angle
+        arrow = [here + heading(angle) * 7, here + heading(angle + 2.5) * 5, here + heading(angle - 2.5) * 5]
+        pygame.draw.polygon(screen, (80, 200, 255), arrow)
+        pygame.draw.polygon(screen, (255, 255, 255), arrow, 1)
+        pygame.draw.rect(screen, (120, 126, 140), RECT.inflate(2, 2), 1)

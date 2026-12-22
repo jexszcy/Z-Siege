@@ -18,6 +18,7 @@ from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
 from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
+from ui.minimap import RECT, ZOMBIES, MiniMap
 from ui.shop import ammo_button, gun_button
 
 DT = 1 / 60
@@ -207,6 +208,18 @@ def test_spawns_cover_the_map() -> None:
     assert not {world.map.cell_of(p) for p in points} & world.map.layout.interior
 
 
+def test_minimap() -> None:
+    world = new_world()
+    minimap, screen = MiniMap(world), pygame.display.get_surface()
+    screen.fill((0, 0, 0))
+    zombie = world.spawn("brute", world.spawn_point())
+    minimap.draw(screen, world)
+    for pos, colour in ((zombie.pos, ZOMBIES["brute"][0]), (world.player.pos, (80, 200, 255))):
+        point = minimap.point(pos)
+        assert RECT.collidepoint(point)
+        assert screen.get_at((int(point.x), int(point.y)))[:3] == colour
+
+
 def test_random_maps() -> None:
     shapes = set()
     for theme, seed in ((t, s) for t in config.THEMES for s in range(12)):
@@ -385,6 +398,11 @@ def test_scene_input() -> None:
 
     send(scene, pygame.MOUSEWHEEL, y=-1)
     assert scene.world.player.gun.spec.name == "Pistol", "wheel changes gun"
+
+    screen = pygame.display.get_surface()
+    scene.draw(screen)
+    here = scene.minimap.point(scene.world.player.pos)
+    assert screen.get_at((int(here.x), int(here.y)))[:3] == (80, 200, 255), "mini map is on the game screen"
 
     send(scene, pygame.KEYDOWN, key=pygame.K_ESCAPE)
     assert scene.paused

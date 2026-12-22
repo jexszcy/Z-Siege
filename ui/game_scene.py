@@ -12,6 +12,7 @@ from systems.world import Controls, World
 from ui import shop
 from ui.camera import Camera
 from ui.hud import draw_alarms, draw_crosshair, draw_hud
+from ui.minimap import MiniMap
 from ui.widgets import GOLD, RED, draw_text, shade
 from ui.world_view import draw_prompt, draw_world, preload
 
@@ -23,6 +24,7 @@ class PlayScene(Scene):
         self.back, self.theme = back, theme
         self.world = World(GameMap(theme))
         preload(theme)
+        self.minimap = MiniMap(self.world)
         self.mouse = Vector2(pygame.mouse.get_pos())
         self.fire_pressed = False
         self.fire_held = False
@@ -106,6 +108,7 @@ class PlayScene(Scene):
         draw_prompt(screen, self.world, camera)
         draw_alarms(screen, self.world, camera)
         draw_hud(screen, self.world)
+        self.minimap.draw(screen, self.world)
 
         middle = config.WIDTH // 2
         if self.world.over:
