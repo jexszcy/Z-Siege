@@ -162,12 +162,11 @@ class World:
             self.break_left = config.BREAK_TIME
 
     def spawn_point(self) -> Vector2:
-        """Out of the player's view, but close enough to arrive soon."""
+        """Anywhere outside the walls, as long as the player cannot see it appear."""
         here = self.player.pos
         half_w, half_h = config.WIDTH / config.ZOOM / 2 + 40, config.HEIGHT / config.ZOOM / 2 + 40
         hidden = [s for s in self.map.spawns if abs(s.x - here.x) > half_w or abs(s.y - here.y) > half_h]
-        hidden.sort(key=here.distance_squared_to)
-        return self.rng.choice(hidden[:12] or self.map.spawns)
+        return self.rng.choice(hidden or self.map.spawns)
 
     def spawn(self, name: str, pos: Vector2) -> Zombie:
         wave = max(self.wave, 1)

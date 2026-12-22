@@ -23,7 +23,7 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   reloading works. The player walks through barricades. Bullets pass between planks and stop at walls and props.
 - Each game builds a new large map: a lopsided compound with 6 to 11 barricades, cover and
   spawns. The camera keeps the player in the middle, zoomed 1.5x. Red arrows point to
-  off-screen barricades under attack.
+  off-screen barricades under attack. Zombies spawn anywhere outside the walls, never on screen.
 - Five locations: forest, highway, hospital, graveyard, warehouse. Each has its own ground,
   walls, props and horror zombies.
 - Endless waves, more zombies each wave and tougher each wave.

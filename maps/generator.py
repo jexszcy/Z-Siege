@@ -5,7 +5,6 @@ generate() is pure data so it can be tested; GameMap adds the painted surface.
 
 import math
 import random
-from collections import deque
 from dataclasses import dataclass
 
 import pygame
@@ -120,19 +119,10 @@ def _props(theme: str, walls: set[Cell], openings: set[Cell], rng: random.Random
     return placed
 
 
-def _spawns(interior: set[Cell], walls: set[Cell], solid: set[Cell], rng: random.Random) -> list[Cell]:
-    """Open cells a few steps outside the walls, all able to reach the middle."""
-    steps = {cell: 0 for cell in walls}
-    queue = deque(walls)
-    while queue:
-        cell = queue.popleft()
-        for nxt in neighbours(cell, COLS, ROWS):
-            if nxt not in steps and nxt not in interior:
-                steps[nxt] = steps[cell] + 1
-                queue.append(nxt)
+def _spawns(interior: set[Cell], solid: set[Cell]) -> list[Cell]:
+    """Every open cell outside the compound that can reach the middle, out to the map edges."""
     reachable = flow_field(CENTRE, COLS, ROWS, solid, {})
-    ring = sorted(c for c, d in steps.items() if 4 <= d <= 8 and c in reachable and c not in solid)
-    return rng.sample(ring, min(80, len(ring)))
+    return sorted(c for c in reachable if c not in interior and c not in solid)
 
 
 def generate(theme: str, rng: random.Random) -> Layout:
@@ -147,7 +137,7 @@ def generate(theme: str, rng: random.Random) -> Layout:
         openings = {c for run in barricades for c in run}
         walls -= openings
         layout = Layout(interior, walls, barricades, _props(theme, walls | openings, openings, rng), [])
-        layout.spawns = _spawns(interior, walls | openings, layout.solid, rng)
+        layout.spawns = _spawns(interior | openings, layout.solid)
         if layout.spawns:
             return layout
 

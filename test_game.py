@@ -194,6 +194,19 @@ def test_zombies_reach_player() -> None:
         assert any(not b.intact for b in world.barricades), (theme, name)
 
 
+def test_spawns_cover_the_map() -> None:
+    world = new_world()
+    here = world.player.pos
+    points = [world.spawn_point() for _ in range(600)]
+    width, height = world.map.cols * world.map.tile, world.map.rows * world.map.tile
+    quarters = {(int(p.x * 4 // width), int(p.y * 4 // height)) for p in points}
+    assert len(quarters) >= 12, "spread over the whole map, edges included"
+    assert max(here.distance_to(p) for p in points) > 1500
+    half_w, half_h = config.WIDTH / config.ZOOM / 2, config.HEIGHT / config.ZOOM / 2
+    assert all(abs(p.x - here.x) > half_w or abs(p.y - here.y) > half_h for p in points), "never on screen"
+    assert not {world.map.cell_of(p) for p in points} & world.map.layout.interior
+
+
 def test_random_maps() -> None:
     shapes = set()
     for theme, seed in ((t, s) for t in config.THEMES for s in range(12)):
