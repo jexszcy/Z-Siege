@@ -1,0 +1,28 @@
+"""Load each asset once. Call only after the display mode is set."""
+
+from functools import cache
+
+import pygame
+
+from utils.resource_paths import resource
+
+
+@cache
+def image(name: str) -> pygame.Surface:
+    return pygame.image.load(resource(name)).convert_alpha()
+
+
+@cache
+def sheet(name: str, size: int) -> list[list[pygame.Surface]]:
+    """Slice a sprite sheet into rows of square frames."""
+    full = image(name)
+    cols, rows = full.get_width() // size, full.get_height() // size
+    return [
+        [full.subsurface((col * size, row * size, size, size)) for col in range(cols)]
+        for row in range(rows)
+    ]
+
+
+@cache
+def font(size: int) -> pygame.font.Font:
+    return pygame.font.Font(None, size)
