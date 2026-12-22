@@ -27,15 +27,15 @@ KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}  # longest sid
 # wall art: (part of the block that makes one tile, brightness). Smaller part = bigger detail.
 WALL_STYLE = {"forest": (0.34, 0.85), "highway": (1.0, 0.8), "hospital": (0.29, 0.66),
               "graveyard": (1.0, 1.15), "warehouse": (0.6, 0.9)}
-GUNS = ("pistol", "smg", "shotgun", "jackhammer", "rifle", "sniper", "flamethrower", "rpg")
+GUNS = ("pistol", "smg", "shotgun", "jack_shotgun", "rifle", "sniper", "flamethrower", "rpg")
 # The holding poses came in two pictures: file -> guns in it, left to right and top to bottom.
 POSE_SHEETS = {
     "player": ("pistol", "smg", "shotgun", "rifle", "sniper"),
-    "player_new": ("jackhammer", "flamethrower", "rpg"),
+    "player_new": ("jack_shotgun", "flamethrower", "rpg"),
 }
 # Middle of the torso in source px, for poses where something sticks out behind the man
 # (fuel tank, rocket tube) and "so far from the left edge" would land in the wrong place.
-TORSO = {"jackhammer": (156, 346), "flamethrower": (626, 346), "rpg": (1078, 346)}
+TORSO = {"jack_shotgun": (156, 346), "flamethrower": (626, 346), "rpg": (1078, 346)}
 PLAYER_SCALE = 0.31
 PLAYER_BACK = 95  # source px from the character's back to the middle of the torso
 

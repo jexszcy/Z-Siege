@@ -23,7 +23,7 @@ from ui import overlays
 from ui.shop import BUY_RECT, CLOSE_RECT, OFFERS, Offer, ShopView, quote
 
 DT = 1 / 60
-PISTOL, SMG, SHOTGUN, JACKHAMMER, RIFLE, SNIPER, FLAMER, RPG = range(8)
+PISTOL, SMG, SHOTGUN, JACK, RIFLE, SNIPER, FLAMER, RPG = range(8)
 
 
 def new_world(theme: str = "forest") -> World:
@@ -447,7 +447,7 @@ def shoot(world: World, seconds: float, held: bool = False) -> None:
 
 def test_heavy_weapons() -> None:
     world = new_world()
-    gun = arm(world, JACKHAMMER)
+    gun = arm(world, JACK)
     shoot(world, 1.0, held=True)
     assert gun.rounds <= gun.spec.mag - 4, "an automatic shotgun keeps firing"
 

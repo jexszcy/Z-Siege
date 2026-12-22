@@ -68,7 +68,7 @@ SOUNDS = {
     "Shotgun": lambda: gunshot(0.4, 130, 0.75),
     "Assault rifle": lambda: gunshot(0.2, 180, 0.6),
     "Sniper rifle": lambda: gunshot(0.55, 110, 0.8),
-    "Jackhammer": lambda: gunshot(0.26, 140, 0.7),
+    "Jack Shotgun": lambda: gunshot(0.26, 140, 0.7),
     "Flamethrower": lambda: noise(0.16, 0.22, 1.5, 0.86),
     "RPG": lambda: mix(noise(0.6, 0.6, 3, 0.7), tone(0.5, 90, 320, 0.3, 2)),
     "dry": lambda: noise(0.03, 0.5, 5),

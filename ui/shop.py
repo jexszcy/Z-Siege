@@ -17,14 +17,14 @@ from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL,
 
 DOUBLE_CLICK_MS = 400
 GUN_ICONS = dict(zip((w.name for w in WEAPONS),
-                     ("pistol", "smg", "shotgun", "jackhammer", "rifle", "sniper", "flamethrower", "rpg")))
+                     ("pistol", "smg", "shotgun", "jack_shotgun", "rifle", "sniper", "flamethrower", "rpg")))
 GUN_NOTES = {
     "Pistol": "Reliable sidearm. Never runs out of ammo.",
     "SMG": "Sprays fast. Best against runners.",
     "Shotgun": "Eight pellets. Brutal up close, weak far away.",
     "Assault rifle": "Hard-hitting automatic that passes through one body.",
     "Sniper rifle": "Laser guide. The round goes through every zombie in line.",
-    "Jackhammer": "Automatic shotgun. Hold the trigger and clear a doorway.",
+    "Jack Shotgun": "Automatic shotgun. Hold the trigger and clear a doorway.",
     "Flamethrower": "Short range. Sets a whole crowd on fire.",
     "RPG": "One rocket, one explosion. Wipes out groups.",
 }

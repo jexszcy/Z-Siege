@@ -31,7 +31,7 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   Walker; runner (wave 3, fast, low damage); brute (wave 5, very slow, tanky, huge damage);
   bloater (wave 7, explodes on death).
 - Money per kill depends on zombie type and wave.
-- Guns: pistol, SMG, shotgun, Jackhammer (automatic shotgun), assault rifle, sniper rifle,
+- Guns: pistol, SMG, shotgun, Jack Shotgun (automatic), assault rifle, sniper rifle,
   flamethrower, RPG. The sniper shows a laser guide and its round goes through every zombie in line.
   Flames pass through a crowd and keep it burning for 2 s. A rocket explodes on what it hits; the
   blast spares the player and the barricades.
