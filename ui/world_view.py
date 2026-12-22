@@ -10,7 +10,7 @@ from pygame import Vector2
 import config
 from engine import asset_manager as assets
 from engine.animation import frame_index
-from entities.zombie import Zombie
+from entities.zombie import KINDS, Zombie
 from systems.barricades import Barricade
 from systems.weapons import WEAPONS
 from systems.world import World, heading
