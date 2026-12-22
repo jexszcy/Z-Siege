@@ -62,8 +62,9 @@ class MiniMap:
             colour, radius = ZOMBIES[zombie.kind.name]
             pygame.draw.circle(screen, colour, self.point(zombie.pos), radius)
 
-        view = pygame.Rect(0, 0, config.WIDTH / config.ZOOM * SCALE / config.TILE_SIZE,
-                           config.HEIGHT / config.ZOOM * SCALE / config.TILE_SIZE)
+        zoom = config.ZOOM / world.player.view
+        view = pygame.Rect(0, 0, config.WIDTH / zoom * SCALE / config.TILE_SIZE,
+                           config.HEIGHT / zoom * SCALE / config.TILE_SIZE)
         view.center = self.point(world.player.pos)
         pygame.draw.rect(screen, (110, 120, 140), view, 1)
 

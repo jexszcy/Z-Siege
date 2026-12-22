@@ -11,10 +11,13 @@ import config
 from engine import asset_manager as assets
 from engine.animation import frame_index
 from entities.zombie import KINDS, Zombie
+from systems import waves
 from systems.barricades import Barricade
 from systems.weapons import WEAPONS
 from systems.world import World, heading
+from ui.ambient import Ambient
 from ui.camera import Camera
+from ui.hud import RAGE_COLOURS
 from ui.widgets import AMBER, BLOOD as RED, SICK as GREEN, draw_bar, draw_text
 
 GUN_ROWS = {spec.name: row for row, spec in enumerate(WEAPONS)}
@@ -41,7 +44,7 @@ def zombie_frame(zombie: Zombie) -> tuple[int, int]:
     """(sheet row, column). Attack frames are timed so the lunge lands with the damage."""
     if zombie.attacking:
         return 1, (min(int(zombie.swing * 6), 5) + 4) % 6
-    rate = 11 if zombie.airborne else 4 + zombie.speed / 15
+    rate = 4 if zombie.airborne else 4 + zombie.speed / 15  # a glider only ripples
     return 0, frame_index(zombie.anim, rate, 6)
 
 
@@ -62,6 +65,22 @@ def _glow(radius: int) -> pygame.Surface:
     return surface
 
 
+@cache
+def _aura(radius: int, rage: int) -> pygame.Surface:
+    """Coloured light under an enraged zombie, meant to be added onto the scene."""
+    surface = pygame.Surface((radius * 4, radius * 4))
+    colour = RAGE_COLOURS[rage]
+    for r in range(radius * 2, 0, -3):
+        k = min(1.0, (1 - r / (radius * 2)) * 1.5) * 0.55
+        pygame.draw.circle(surface, [int(c * k) for c in colour], (radius * 2, radius * 2), r)
+    return surface
+
+
+@lru_cache(maxsize=1)
+def ambient(game_map) -> Ambient:
+    return Ambient(game_map)
+
+
 def preload(theme: str) -> None:
     """Load sheets before the fight so the first zombie of a kind does not stall a frame."""
     for kind in KINDS:
@@ -74,6 +93,9 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
     theme = world.map.theme
     corner = -camera.to_screen(Vector2())
     screen.blit(world.map.background, (0, 0), pygame.Rect((round(corner.x), round(corner.y)), screen.get_size()))
+
+    scenery = ambient(world.map)
+    scenery.draw(screen, camera, scenery.ground)
 
     for effect in world.effects:
         if effect.kind == "corpse" and camera.sees(effect.pos):
@@ -98,7 +120,7 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
     # Flyers last, so they pass over everyone else.
     for zombie in sorted(world.zombies, key=lambda z: z.airborne):
         if camera.sees(zombie.pos, 120):
-            _draw_zombie(screen, theme, zombie, camera)
+            _draw_zombie(screen, theme, zombie, camera, min(3, waves.tier(max(world.wave, 1))))
 
     _draw_player(screen, world, camera)
 
@@ -156,6 +178,8 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
             pygame.draw.circle(screen, (255, 235, 170) if fire else (240, 250, 170), pos, radius * 0.5, 4)
 
 
+    scenery.draw(screen, camera, scenery.air)
+
 @lru_cache(maxsize=128)
 def _tongue(radius: int, variant: int) -> pygame.Surface:
     """A ragged lick of fire: scattered see-through blobs, hotter toward the middle."""
@@ -201,18 +225,25 @@ def _aim_line(screen: pygame.Surface, world: World, camera: Camera, muzzle: floa
     pygame.draw.circle(screen, (255, 110, 90), b, 4)
 
 
-def _draw_zombie(screen: pygame.Surface, theme: str, zombie: Zombie, camera: Camera) -> None:
+def _draw_zombie(screen: pygame.Surface, theme: str, zombie: Zombie, camera: Camera, rage: int) -> None:
     row, col = zombie_frame(zombie)
     pos = camera.to_screen(zombie.pos)
     radius = int(zombie.kind.radius * ZOOM)
-    if zombie.airborne:  # the shadow stays on the ground while the body rides above it
-        screen.blit(_shadow(radius * 2 // 3), _shadow(radius * 2 // 3).get_rect(center=(pos.x, pos.y + 16)))
-        pos = pos - Vector2(0, 30)
+    angle = zombie.angle
+    if zombie.airborne:  # the shadow stays on the ground while the body rides above it, rising and banking
+        screen.blit(_shadow(radius * 2 // 3), _shadow(radius * 2 // 3).get_rect(center=(pos.x, pos.y + 22)))
+        pos = pos - Vector2(0, 36 + math.sin(zombie.anim * 3 + zombie.uid) * 7)
+        angle += math.sin(zombie.anim * 1.7 + zombie.uid) * 0.22
     else:
         screen.blit(_shadow(radius), _shadow(radius).get_rect(center=pos))
+        if rage:
+            aura = _aura(radius, rage)
+            screen.blit(aura, aura.get_rect(center=pos), special_flags=pygame.BLEND_ADD)
+    if zombie.lunge > config.LUNGE_TIME:  # the crouch: it flashes before it dashes
+        screen.blit(_glow(radius * 2), _glow(radius * 2).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
     sheet, cell = zombie_art(theme, zombie.kind.name)
     jolt = Vector2(random.uniform(-3, 3), random.uniform(-3, 3)) if zombie.charge == "windup" else Vector2()
-    blit_turned(screen, sheet, cell, row, col, zombie.angle, pos + jolt)
+    blit_turned(screen, sheet, cell, row, col, angle, pos + jolt)
     if zombie.burn > 0:
         _flame(screen, pos + Vector2(random.uniform(-8, 8), random.uniform(-10, 4)), radius * 0.5)
     if zombie.charge == "recover":
@@ -321,5 +352,5 @@ def draw_prompt(screen: pygame.Surface, world: World, camera: Camera) -> None:
     target = world.repair_target()
     if target:
         label = "Nailing planks..." if target is world.repairing else "Hold E to repair"
-        below = camera.to_screen(world.player.pos) + Vector2(0, 70)
+        below = camera.on_screen(world.player.pos) + Vector2(0, 70)
         draw_text(screen, label, 34, (below.x, below.y))

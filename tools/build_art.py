@@ -3,9 +3,11 @@
 Sprite sheets were generated on flat magenta. Pictures per theme:
     bg_<theme>.jpg       top-down ground
     zombies_<theme>.jpg  4 rows (walker, runner, brute, bloater) x 4 walk frames, facing right
-    mutants_<theme>.jpg  4 rows (flyer, splitter, summoner, tanker) x 4 frames; skeleton.jpg one row
+    mutants_<theme>.jpg  4 rows (splitter, summoner, tanker, flyer) x 4 frames; skeleton.jpg one row
+    grave.jpg, fire.jpg  one row of animation frames for the scenery
     objects_<theme>.jpg  wall block, prop 1, prop 2, prop 3 (left to right)
 plus player.jpg and player_new.jpg (gun poses), icons_*.jpg (shop pictures) and planks.jpg.
+Every creature is seen from straight above.
 """
 
 import json
@@ -26,12 +28,12 @@ ASSETS = ROOT / "assets"
 THEMES = ("forest", "highway", "hospital", "graveyard", "warehouse")
 # longest side in game px. Each tuple is one 4x4 sheet, a kind per row.
 KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}
-MUTANTS = {"flyer": 104, "splitter": 92, "summoner": 90, "tanker": 116}
+MUTANTS = {"splitter": 92, "summoner": 90, "tanker": 116, "flyer": 122}  # the flyer is all wingspan
 SPLITS = {"splitter2": 76, "splitter3": 62, "splitter4": 50}  # the same art, smaller each generation
-SKELETON = 72
+SKELETON = 92
 # The generator does not always obey "facing right". Degrees to turn a row, and frames to swap out.
-TURN = {("forest", "flyer"): -90, ("graveyard", "flyer"): -90}
-FRAMES = {("graveyard", "splitter"): (1, 1, 2, 3)}  # the first one faces the camera
+TURN: dict = {("forest", "splitter"): -90}
+FRAMES: dict = {}
 # wall art: (part of the block that makes one tile, brightness). Smaller part = bigger detail.
 WALL_STYLE = {"forest": (0.34, 0.85), "highway": (1.0, 0.8), "hospital": (0.29, 0.66),
               "graveyard": (1.0, 1.15), "warehouse": (0.6, 0.9)}
@@ -275,7 +277,8 @@ ICON_SHEETS = {
 }
 
 
-ICON_COLUMNS = {"icons_guns": 2, "icons_items": 4}
+ICON_SHEETS["icons_gear"] = ("scope", "accuracy", "magazine")
+ICON_COLUMNS = {"icons_guns": 2, "icons_items": 4, "icons_gear": 3}
 
 
 def build_icons() -> None:
@@ -291,6 +294,21 @@ def build_icons() -> None:
             picture = art.crop(box)
             picture.thumbnail((360, 240), Image.Resampling.LANCZOS)
             picture.save(folder / f"{name}.png")
+
+
+def build_effect(name: str, count: int, longest: int) -> None:
+    """One row of animation frames -> a strip of square cells, standing on a common floor."""
+    art = keyed(RAW / f"{name}.jpg")
+    crops = [art.crop(box) for box in sorted(blobs(art, count))]
+    scale = longest * ZOOM / max(max(c.size) for c in crops)
+    sprites = [shrink(c, scale) for c in crops]
+    cell = max(max(s.size) for s in sprites)
+    frames = []
+    for sprite in sprites:
+        frame = Image.new("RGBA", (cell, cell))
+        frame.alpha_composite(sprite, ((cell - sprite.width) // 2, cell - sprite.height))
+        frames.append(frame)
+    strip([frames]).save(ASSETS / "sprites" / f"{name}.png")
 
 
 def build_background(theme: str) -> None:
@@ -309,6 +327,8 @@ def main() -> None:
     build_player()
     build_planks()
     build_icons()
+    build_effect("grave", 4, 70)
+    build_effect("fire", 5, 60)
     cells = {}
     for theme in THEMES:
         build_background(theme)

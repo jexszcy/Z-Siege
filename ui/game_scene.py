@@ -10,7 +10,7 @@ from engine.scene_manager import Scene
 from maps.generator import GameMap
 from systems.world import Controls, World
 from ui import overlays
-from ui.camera import Camera
+from ui.camera import Camera, canvas_size
 from ui.hud import draw_alarms, draw_crosshair, draw_hud
 from ui.minimap import MiniMap
 from ui.shop import ShopView
@@ -34,6 +34,8 @@ class PlayScene(Scene):
         self.quit_armed = False
         self.paused = False
         self.shake = 0.0
+        self.view = self.world.player.view  # eases toward what the scope and gun allow
+        self.canvas = pygame.Surface(canvas_size(config.VIEW_MAX)).convert()
 
     def handle(self, event: pygame.event.Event) -> None:
         if event.type == pygame.MOUSEMOTION:
@@ -117,13 +119,16 @@ class PlayScene(Scene):
             keys = pygame.key.get_pressed()
             self.world.update(dt, Controls(
                 move=Vector2(keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w]),
-                aim=Camera(self.world.player.pos).to_world(self.mouse),
+                aim=Camera(self.world.player.pos, view=self.view).to_world(self.mouse),
                 fire_pressed=self.fire_pressed,
                 fire_held=self.fire_held,
                 repair=keys[pygame.K_e],
             ))
             self.shake *= max(0.0, 1 - 12 * dt)
         self.fire_pressed = False
+        self.view += (self.world.player.view - self.view) * min(1.0, 8 * dt)
+        if abs(self.view - self.world.player.view) < 0.005:
+            self.view = self.world.player.view
         for name in set(self.world.events):
             audio.play(name)
             self.shake = max(self.shake, SHAKE.get(name, 0.0))
@@ -132,8 +137,15 @@ class PlayScene(Scene):
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(not self._playing)
         jitter = Vector2(random.uniform(-1, 1), random.uniform(-1, 1)) * self.shake
-        camera = Camera(self.world.player.pos, jitter)
-        draw_world(screen, self.world, camera)
+        camera = Camera(self.world.player.pos, jitter, self.view)
+        if self.view == 1.0:
+            draw_world(screen, self.world, camera)
+        else:  # draw wider than the window, then shrink it to fit
+            canvas = self.canvas.subsurface((0, 0, *canvas_size(self.view)))
+            draw_world(canvas, self.world, camera)
+            # ponytail: the rough, cheap shrink in a big crowd; smoothing costs 5 ms a frame
+            shrink = pygame.transform.scale if len(self.world.zombies) > 45 else pygame.transform.smoothscale
+            shrink(canvas, screen.get_size(), screen)
         if self.world.player.since_hurt < 0.3:
             shade(screen, int(90 * (1 - self.world.player.since_hurt / 0.3)), (160, 0, 0))
         if not self.shop_open:  # the shop has its own header; the HUD would show through it

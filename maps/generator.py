@@ -28,6 +28,8 @@ PROPS = {
     "graveyard": ((1, 1, 2, 40), (2, 2, 2, 14), (3, 2, 1, 16)),
     "warehouse": ((1, 2, 2, 24), (2, 1, 1, 30), (3, 3, 2, 8)),
 }
+# pictures low enough to shoot over; everyone still has to walk around them
+LOW = {"forest": {2}, "highway": {3}, "hospital": {1, 2, 3}, "graveyard": {1, 3}, "warehouse": {2}}
 
 
 @dataclass
@@ -148,7 +150,10 @@ class GameMap:
         self.layout = generate(theme, random.Random(seed))
         self.tile = TILE
         self.cols, self.rows = COLS, ROWS
-        self.walls = self.layout.solid
+        self.walls = self.layout.solid  # block walking
+        self.tall = self.walls - {  # block bullets and sight
+            (x + i, y + j) for n, x, y, w, h in self.layout.props if n in LOW[theme] for i in range(w) for j in range(h)
+        }
         self.barricade_cells = self.layout.barricades
         self.start = self.centre(CENTRE)
         self.spawns = [self.centre(c) for c in self.layout.spawns]
@@ -176,11 +181,12 @@ class GameMap:
 
         images = {n: pygame.image.load(resource("props", f"{self.theme}_{n}.png")).convert_alpha() for n in (1, 2, 3)}
         for picture, x, y, width, height in self.layout.props:
-            self._draw_prop(surface, images[picture], pygame.Rect(x * step, y * step, width * step, height * step))
+            self._draw_prop(surface, images[picture], pygame.Rect(x * step, y * step, width * step, height * step),
+                            picture in LOW[self.theme])
         return surface
 
     @staticmethod
-    def _draw_prop(surface: pygame.Surface, image: pygame.Surface, rect: pygame.Rect) -> None:
+    def _draw_prop(surface: pygame.Surface, image: pygame.Surface, rect: pygame.Rect, low: bool) -> None:
         """Fit the picture to its footprint, turning it if the footprint is the other way round."""
         if (rect.width > rect.height * 1.2 and image.get_height() > image.get_width()) or (
             rect.height > rect.width * 1.2 and image.get_width() > image.get_height()
@@ -189,7 +195,9 @@ class GameMap:
         scale = min(rect.width / image.get_width(), rect.height / image.get_height()) * 1.2
         image = pygame.transform.smoothscale_by(image, scale)
         shadow = pygame.mask.from_surface(image).to_surface(setcolor=(0, 0, 0, 90), unsetcolor=(0, 0, 0, 0))
-        surface.blit(shadow, shadow.get_rect(center=(rect.centerx + 10, rect.centery + 13)))
+        # a short shadow says "low enough to shoot over"
+        drop = (3, 4) if low else (10, 13)
+        surface.blit(shadow, shadow.get_rect(center=(rect.centerx + drop[0], rect.centery + drop[1])))
         surface.blit(image, image.get_rect(center=rect.center))
 
     def cell_of(self, pos: Vector2) -> Cell:

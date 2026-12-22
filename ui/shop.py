@@ -16,6 +16,7 @@ from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL,
                         draw_bar, draw_stars, draw_text, plate, shade)
 
 DOUBLE_CLICK_MS = 400
+STARRED = ("scope", "accuracy", "magazine")  # equipment rated in stars, like the guns
 GUN_ICONS = dict(zip((w.name for w in WEAPONS),
                      ("pistol", "smg", "shotgun", "jack_shotgun", "rifle", "sniper", "flamethrower", "rpg")))
 GUN_NOTES = {
@@ -53,7 +54,7 @@ class Offer:
     @property
     def rect(self) -> pygame.Rect:
         if self.kind == "item":
-            return pygame.Rect(24 + self.index * 124, 536, 118, 172)
+            return pygame.Rect(24 + self.index % 5 * 174, 524 + self.index // 5 * 92, 168, 88)
         x, y = 24 + self.index % 4 * 218, 110 + self.index // 4 * 200
         if self.kind == "ammo":
             return pygame.Rect(x, y + 150, 208, 40)
@@ -180,7 +181,7 @@ class ShopView:
     def draw(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         shade(screen, 205, (10, 8, 6))
         self._header(screen, mouse)
-        for label, y in (("Weapons", 96), ("Supplies and upgrades", 520)):
+        for label, y in (("Weapons", 96), ("Supplies and upgrades", 510)):
             draw_text(screen, label, 22, (24, y), DIM, "midleft")
         self._pistol_ammo(screen)
         for offer in OFFERS:
@@ -265,20 +266,22 @@ class ShopView:
         self._picture(screen, "ammo", (rect.x + 24, rect.centery), 32, 28, faded=not gun)
         draw_text(screen, f"+{spec.reserve}", 24, (rect.x + 46, rect.centery), BONE if gun else DIM, "midleft")
         draw_text(screen, f"have {gun.rounds + gun.reserve}" if gun else "locked", 18,
-                  (rect.x + 96, rect.centery), DIM, "midleft")
+                  (rect.x + 88, rect.centery), DIM, "midleft")
         self._price(screen, deal, (rect.right - 10, rect.centery), "midright")
 
     def _item_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         item = items.ITEMS[offer.index]
-        self._picture(screen, item.key, (rect.centerx, rect.y + 48), 100, 74)
-        draw_text(screen, item.name, 22, (rect.centerx, rect.y + 100))
+        self._picture(screen, item.key, (rect.x + 34, rect.centery), 54, 58)
+        x = rect.x + 68
+        draw_text(screen, item.name, 21, (x, rect.y + 18), BONE, "midleft")
         if item.upgrade:
             level = self.world.player.levels.get(item.key, 0)
-            width = len(item.costs) * 18 - 5
-            for i in range(len(item.costs)):
-                pygame.draw.rect(screen, SICK if i < level else (86, 78, 60),
-                                 (rect.centerx - width // 2 + i * 18, rect.y + 119, 13, 6))
-        self._price(screen, deal, (rect.centerx, rect.y + 148))
+            if item.key in STARRED:
+                draw_stars(screen, x + 6, rect.y + 43, level, 6)
+            else:
+                for i in range(len(item.costs)):
+                    pygame.draw.rect(screen, SICK if i < level else (86, 78, 60), (x + i * 18, rect.y + 40, 13, 6))
+        self._price(screen, deal, (x, rect.y + 68), "midleft")
 
     def _detail(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         offer, deal = self.selected, quote(self.world, self.selected)
@@ -313,7 +316,7 @@ class ShopView:
                  f"{hit * scale:.0f}" + (f" > {hit * next_scale:.0f}" if next_scale > scale else "")),
                 ("Fire rate", 1 if flame else 60 / spec.interval / MAX_RPM, 0,
                  "stream" if flame else f"{60 / spec.interval:.0f} rpm"),
-                ("Fuel" if flame else "Magazine", min(1.0, spec.mag / 30), 0, f"{spec.mag}"),
+                ("Fuel" if flame else "Magazine", min(1.0, (gun or spec).mag / 30), 0, f"{(gun or spec).mag}"),
             )
             for label, value, preview, shown in rows:
                 draw_text(screen, label, 23, (x, y), DIM, "midleft")
@@ -328,8 +331,11 @@ class ShopView:
                 draw_text(screen, f"In gun {gun.rounds}    Spare {carried}", 23, (x, y + 8), BONE, "midleft")
         elif offer.kind == "item" and items.ITEMS[offer.index].upgrade:
             item = items.ITEMS[offer.index]
-            draw_text(screen, f"Level {player.levels.get(item.key, 0)} of {len(item.costs)}", 26, (x, y), BONE,
-                      "midleft")
+            level = player.levels.get(item.key, 0)
+            if item.key in STARRED:
+                draw_stars(screen, x + 8, y, level, 9)
+            else:
+                draw_text(screen, f"Level {level} of {len(item.costs)}", 26, (x, y), BONE, "midleft")
 
         refused, when, reason = self._refused
         message = reason if refused == offer and now - when < 1600 else deal.blocked

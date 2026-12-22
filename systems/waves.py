@@ -1,4 +1,4 @@
-"""What each wave sends. Zombies grow a little every wave, with a bigger step every five."""
+"""What each wave sends. Zombies grow a little every wave, and jump a whole rage level every five."""
 
 import random
 
@@ -16,15 +16,19 @@ def wave_size(wave: int) -> int:
 
 
 def hp_scale(wave: int) -> float:
-    return (1.0 + 0.08 * (wave - 1)) * (1.0 + 0.15 * tier(wave))
+    return (1.0 + 0.08 * (wave - 1)) * (1.0 + 0.35 * tier(wave))
 
 
 def speed_scale(wave: int) -> float:
-    return min(1.35, 1.0 + 0.01 * (wave - 1) + 0.05 * tier(wave))
+    return min(1.6, 1.0 + 0.01 * (wave - 1) + 0.14 * tier(wave))
 
 
 def damage_scale(wave: int) -> float:
-    return 1.0 + 0.1 * min(tier(wave), 5)
+    return 1.0 + 0.25 * min(tier(wave), 5)
+
+
+def max_alive(wave: int) -> int:
+    return min(70, 40 + 10 * tier(wave))
 
 
 def reward(kind_name: str, wave: int) -> int:

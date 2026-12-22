@@ -23,6 +23,9 @@ ITEMS = (
     Item("health", "Toughness", "+25 max health", (500, 900, 1400, 2000), True),
     Item("reload", "Quick hands", "Reload 15% faster", (600, 1000, 1500), True),
     Item("repair", "Tool belt", "Repair 35% faster", (300, 600, 900), True),
+    Item("scope", "Scope", "See 7% farther per star. Stacks with the sniper rifle.", (400, 800, 1300, 1900, 2600), True),
+    Item("accuracy", "Stabiliser", "10% tighter spread per star, every gun", (400, 700, 1100, 1600, 2200), True),
+    Item("magazine", "Drum mag", "15% more rounds per star, every gun", (500, 900, 1400, 2000, 2800), True),
 )
 BY_KEY = {item.key: item for item in ITEMS}
 
@@ -50,3 +53,5 @@ def apply(item: Item, player: Player) -> None:
         player.armor = config.ARMOR_POINTS
     elif item.key == "health":
         player.hp += 25
+    elif item.key in ("accuracy", "magazine"):
+        player.equip()

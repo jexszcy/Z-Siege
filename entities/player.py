@@ -7,6 +7,7 @@ from systems.weapons import WEAPONS, Gun
 class Player:
     def __init__(self, pos: Vector2) -> None:
         self.pos = Vector2(pos)
+        self.velocity = Vector2()  # what it really moved last step, for zombies that cut you off
         self.angle = 0.0  # radians, 0 = east
         self.hp = config.PLAYER_HP
         self.armor = 0.0
@@ -32,6 +33,18 @@ class Player:
     @property
     def repair_rate(self) -> float:
         return 1 + 0.35 * self.levels.get("repair", 0)
+
+    @property
+    def view(self) -> float:
+        """How much wider than normal the camera sees."""
+        return (1 + config.SCOPE_STEP * self.levels.get("scope", 0)
+                + (config.SNIPER_VIEW if self.gun.spec.aim_line else 0.0))
+
+    def equip(self) -> None:
+        """Fit the stabiliser and magazines to every gun carried."""
+        for gun in self.guns:
+            gun.spread_scale = 1 - config.ACCURACY_STEP * self.levels.get("accuracy", 0)
+            gun.mag_scale = 1 + config.MAGAZINE_STEP * self.levels.get("magazine", 0)
 
     @property
     def gun(self) -> Gun:

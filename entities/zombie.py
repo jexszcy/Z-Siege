@@ -29,7 +29,7 @@ class ZombieKind:
 KINDS = {
     k.name: k
     for k in (
-        ZombieKind("walker", 60, 62, 10, 1.0, 16, 20, 1, 10),
+        ZombieKind("walker", 60, 70, 10, 1.0, 16, 20, 1, 10),
         ZombieKind("runner", 40, 135, 6, 0.6, 15, 30, 3, 4),
         ZombieKind("brute", 450, 30, 35, 1.8, 22, 90, 5, 1, knockback_taken=0.15, drop=0.5),
         ZombieKind("flyer", 45, 75, 8, 0.8, 15, 35, 6, 3, fly_speed=150, drop=0.12),
@@ -60,7 +60,7 @@ class Zombie:
         self.hp = self.max_hp = kind.hp * hp_scale
         self.reward = reward
         self.speed_scale = speed_scale
-        self.speed = min(kind.speed * speed_scale, 165.0)  # the player can always outrun a walker
+        self.speed = min(kind.speed * speed_scale, 200.0)  # late runners need the speed boost, or a bullet
         self.damage = kind.damage * damage_scale
         self.angle = 0.0
         self.anim = 0.0
@@ -72,6 +72,10 @@ class Zombie:
         self.last_spot = Vector2(pos)  # where it was a second ago, to notice a crowd jam
         self.spot_timer = 1.0
         self.squeeze = 0.0  # seconds it may slip past the others
+        self.flank = 0.0  # -1..1: which side it comes in from
+        self.lunge = 0.0  # seconds left of crouch, then dash
+        self.lunge_wait = 1.0
+        self.lunge_dir = Vector2(1, 0)
         self.burn = 0.0  # seconds still on fire
         self.burn_dps = 0.0
         self.airborne = kind.fly_speed > 0

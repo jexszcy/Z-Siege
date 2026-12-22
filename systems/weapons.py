@@ -71,6 +71,12 @@ class Gun:
         self.reload_left = 0.0
         self.reload_total = 0.0
         self.stars = 1
+        self.mag_scale = 1.0  # shop equipment
+        self.spread_scale = 1.0
+
+    @property
+    def mag(self) -> int:
+        return round(self.spec.mag * self.mag_scale)
 
     @property
     def damage_scale(self) -> float:
@@ -87,7 +93,7 @@ class Gun:
         return self.reload_left > 0
 
     def _capacity(self) -> int:
-        return self.spec.mag + (1 if self.rounds and self.spec.chamber else 0)
+        return self.mag + (1 if self.rounds and self.spec.chamber else 0)
 
     def start_reload(self) -> bool:
         if self.reloading or self.reserve == 0 or self.rounds >= self._capacity():
@@ -132,7 +138,7 @@ class Gun:
                 return None
             self.cancel_reload()  # shells can be interrupted by firing
         spec = self.spec
-        spread = spec.spread + self.bloom + (spec.move_spread if moving else 0.0)
+        spread = (spec.spread + self.bloom + (spec.move_spread if moving else 0.0)) * self.spread_scale
         self.rounds -= 1
         self.cooldown = max(self.cooldown, -spec.interval) + spec.interval
         self.bloom = min(spec.max_bloom, self.bloom + spec.bloom)

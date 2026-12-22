@@ -21,6 +21,9 @@ from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
 from ui.minimap import RECT, ZOMBIES, MiniMap
 from ui import overlays
+from ui.ambient import Ambient
+from ui.camera import Camera
+from ui.world_view import draw_world
 from entities.projectile import Pickup
 from ui.shop import BUY_RECT, CLOSE_RECT, OFFERS, Offer, ShopView, quote
 
@@ -529,10 +532,16 @@ def test_toughness_steps() -> None:
         assert waves.hp_scale(wave + 1) > waves.hp_scale(wave)
         assert waves.speed_scale(wave + 1) >= waves.speed_scale(wave)
     assert waves.hp_scale(6) - waves.hp_scale(5) > 2 * (waves.hp_scale(5) - waves.hp_scale(4)), "a step every 5"
-    assert waves.speed_scale(100) == 1.35 and waves.damage_scale(100) == 1.5, "not absurd"
+    assert waves.speed_scale(100) == 1.6 and waves.damage_scale(100) == 2.25, "not absurd"
+    for wave in (6, 11, 16):  # each rage level is one you can feel
+        assert waves.hp_scale(wave) / waves.hp_scale(wave - 1) > 1.25
+        assert waves.speed_scale(wave) - waves.speed_scale(wave - 1) > 0.1
+        assert waves.damage_scale(wave) - waves.damage_scale(wave - 1) >= 0.25
     world = new_world()
+    world.wave = 11
+    assert world.spawn("runner", world.player.pos).speed > config.PLAYER_SPEED, "late runners catch a plain runner"
     world.wave = 40
-    assert world.spawn("runner", world.player.pos).speed < config.PLAYER_SPEED
+    assert world.spawn("runner", world.player.pos).speed <= 200
     for wave in range(1, 25):
         names = waves.composition(wave, random.Random(wave))
         assert len(names) == waves.wave_size(wave)
@@ -728,6 +737,101 @@ def test_scene_input() -> None:
     scene.draw(pygame.display.get_surface())
     send(scene, pygame.KEYDOWN, key=pygame.K_RETURN)
     assert isinstance(scene.next, PlayScene) and not scene.next.world.over
+
+
+def open_ground(world: World) -> Vector2:
+    """Clear the map so only the rule under test is in play."""
+    world.map.walls, world.map.tall, world.barricade_at, world.barricades = set(), set(), {}, []
+    world._field_timer = 1e9
+    return world.player.pos
+
+
+def test_lunge() -> None:
+    for wave, dodge, expected in ((1, False, False), (6, False, True), (6, True, False)):
+        world = new_world()
+        here = open_ground(world)
+        world.wave = wave
+        zombie = world.spawn("walker", here + Vector2(75, 0))
+        zombie.flank, zombie.lunge_wait = 0.0, 0.0
+        world._update_zombies(DT)
+        if wave == 1:
+            assert zombie.lunge == 0, "no lunges in the first five waves"
+            continue
+        assert zombie.lunge > 0, "crouches first"
+        for _ in range(30):
+            if dodge:
+                here.y += config.PLAYER_SPEED * DT  # sidestep the line
+            else:
+                here.x -= config.PLAYER_SPEED * DT  # backing straight away
+            world._update_zombies(DT)
+        assert (world.player.hp < world.player.max_hp) == expected, (wave, dodge)
+
+
+def test_flanking() -> None:
+    world = new_world()
+    here = open_ground(world)
+    world.wave = 6
+    zombie = world.spawn("walker", here + Vector2(300, 0))
+    zombie.flank = 1.0
+    assert abs(world._intercept(zombie, 300).y - here.y) > 100, "comes in from the side"
+    world.player.velocity = Vector2(0, config.PLAYER_SPEED)
+    zombie.flank = 0.0
+    assert world._intercept(zombie, 300).y > here.y + 30, "heads for where you are going"
+
+
+def test_low_cover() -> None:
+    world = new_world()
+    low = world.map.walls - world.map.tall
+    assert low and world.map.tall
+    assert low == {(x + i, y + j) for n, x, y, w, h in world.map.layout.props if n == 2
+                   for i in range(w) for j in range(h)}, "in the forest only the logs are low"
+    for cells, blocks in ((low, False), (world.map.tall, True)):
+        x, y = sorted(cells)[0]
+        middle = world.map.centre((x, y))
+        assert (world.wall_fraction(middle, middle) is not None) == blocks
+        assert world.blocked(middle, 4, middle), "both stop feet"
+
+
+def test_equipment() -> None:
+    world = new_world()
+    world.money = 100_000
+    player = world.player
+    assert player.view == 1.0
+    for key in ("scope", "accuracy", "magazine"):
+        for _ in range(5):
+            assert world.buy_item(key)
+        assert not world.buy_item(key), "five stars is the most"
+    assert abs(player.view - 1.35) < 1e-9
+    gun = player.gun
+    assert gun.spread_scale == 0.5 and gun.mag == 26  # 15 * 1.75
+    gun.rounds = 0
+    assert gun.start_reload()
+    tick(gun, gun.reload_total + 0.1)
+    assert gun.rounds == 26, "the bigger magazine fills"
+    assert world.buy_gun(SNIPER), "a gun bought later gets the same fittings"
+    assert player.gun.spread_scale == 0.5 and player.gun.mag == 9
+    assert abs(player.view - config.VIEW_MAX) < 1e-9, "the sniper's own scope adds to it"
+    world.switch(-1)
+    assert abs(player.view - 1.35) < 1e-9, "only while it is in hand"
+
+    camera = Camera(player.pos, view=1.55)
+    spot = player.pos + Vector2(120, -80)
+    assert camera.to_world(camera.on_screen(spot)).distance_to(spot) < 0.01, "the cursor still aims true"
+
+
+def test_scenery() -> None:
+    screen = pygame.display.get_surface()
+    for theme in config.THEMES:
+        world = new_world(theme)
+        scenery = Ambient(world.map)
+        everything = scenery.ground + scenery.air
+        assert len({effect for effect, _, _ in everything}) >= 3, theme
+        near = [p for _, p, _ in everything if p.distance_to(world.player.pos) < 450]
+        assert near, f"{theme}: something moves close to the start"
+        for effect, pos, phase in everything:  # every effect draws at any time of its cycle
+            for step in range(12):
+                effect(screen, Vector2(200, 200), step * 0.73, phase)
+        draw_world(screen, world, Camera(world.player.pos))
 
 
 def main() -> None:

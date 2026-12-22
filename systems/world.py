@@ -56,6 +56,7 @@ class World:
         self.money = config.START_MONEY
         self.kills = 0
         self.wave = 0
+        self.wave_time = 0.0  # seconds into the current wave
         self.in_wave = False
         self.break_left = config.FIRST_BREAK
         self.queue: list[str] = []
@@ -92,6 +93,7 @@ class World:
         self.player.gun.cancel_reload()
         self.player.guns.append(Gun(spec))
         self.player.index = len(self.player.guns) - 1
+        self.player.equip()
         self.events.append("buy")
         return True
 
@@ -158,11 +160,13 @@ class World:
                 self.in_wave = True
                 self.queue = waves.composition(self.wave, self.rng)
                 self.spawn_timer = 0.0
+                self.wave_time = 0.0
                 self.player.hp = self.player.max_hp  # every wave starts fresh
                 self.events.append("wave")
             return
+        self.wave_time += dt
         self.spawn_timer -= dt
-        if self.queue and self.spawn_timer <= 0 and len(self.zombies) < config.MAX_ALIVE:
+        if self.queue and self.spawn_timer <= 0 and len(self.zombies) < waves.max_alive(self.wave):
             self.spawn(self.queue.pop(), self.spawn_point())
             self.spawn_timer = waves.spawn_interval(self.wave)
         if not self.queue and not self.zombies and not self.born:
@@ -175,7 +179,8 @@ class World:
     def spawn_point(self) -> Vector2:
         """Anywhere outside the walls, as long as the player cannot see it appear."""
         here = self.player.pos
-        half_w, half_h = config.WIDTH / config.ZOOM / 2 + 40, config.HEIGHT / config.ZOOM / 2 + 40
+        zoom = config.ZOOM / self.player.view
+        half_w, half_h = config.WIDTH / zoom / 2 + 40, config.HEIGHT / zoom / 2 + 40
         hidden = [s for s in self.map.spawns if abs(s.x - here.x) > half_w or abs(s.y - here.y) > half_h]
         return self.rng.choice(hidden or self.map.spawns)
 
@@ -185,8 +190,10 @@ class World:
         start = pos + Vector2(self.rng.uniform(-jitter, jitter), self.rng.uniform(-jitter, jitter))
         if not kind.fly_speed and self.blocked(start, kind.radius, start):
             start = Vector2(pos)  # never begin life wedged in a wall
-        return Zombie(kind, start, waves.hp_scale(wave), waves.reward(name, wave), waves.speed_scale(wave),
-                      waves.damage_scale(wave))
+        zombie = Zombie(kind, start, waves.hp_scale(wave), waves.reward(name, wave), waves.speed_scale(wave),
+                        waves.damage_scale(wave))
+        zombie.flank = self.rng.uniform(-1, 1)
+        return zombie
 
     def spawn(self, name: str, pos: Vector2) -> Zombie:
         zombie = self._make(name, pos, 10)
@@ -210,6 +217,12 @@ class World:
                 return True
         return False
 
+    @staticmethod
+    def _edge() -> tuple[float, float]:
+        """How close to the map edge the player may stand."""
+        zoom = config.ZOOM / config.VIEW_MAX
+        return config.WIDTH / zoom / 2, config.HEIGHT / zoom / 2
+
     def move(self, pos: Vector2, delta: Vector2, radius: float, player: bool = False) -> None:
         """Move in place, one axis at a time so circles slide along walls.
 
@@ -217,7 +230,7 @@ class World:
         so the camera can keep them centred without showing the void.
         """
         width, height = self.map.cols * self.map.tile, self.map.rows * self.map.tile
-        margins = (config.WIDTH / config.ZOOM / 2, config.HEIGHT / config.ZOOM / 2) if player else (radius, radius)
+        margins = self._edge() if player else (radius, radius)
         for axis, limit in ((0, width), (1, height)):
             target = Vector2(pos)
             target[axis] = min(max(target[axis] + delta[axis], margins[axis]), limit - margins[axis])
@@ -232,12 +245,14 @@ class World:
             player.hp = min(player.max_hp, player.hp + config.REGEN_RATE * dt)
 
         moving = controls.move.length_squared() > 0
+        before = Vector2(player.pos)
         if moving:
             self.move(player.pos, controls.move.normalize() * player.speed * dt, config.PLAYER_RADIUS,
                       player=True)
             player.walk_time += dt
         else:
             player.walk_time = 0.0
+        player.velocity = (player.pos - before) / dt if dt else Vector2()
         aim = controls.aim - player.pos
         if aim.length_squared() > 1:
             player.angle = math.atan2(aim.y, aim.x)
@@ -281,7 +296,7 @@ class World:
         steps = int(start.distance_to(end) // 6) + 1
         for i in range(steps + 1):
             point = start.lerp(end, i / steps)
-            if (int(point.x // self.map.tile), int(point.y // self.map.tile)) in self.map.walls:
+            if (int(point.x // self.map.tile), int(point.y // self.map.tile)) in self.map.tall:
                 return i / steps
         return None
 
@@ -381,7 +396,7 @@ class World:
         needs_ammo = any(g.reserve is not None for g in self.player.guns)
         kind = "ammo" if needs_ammo and self.rng.random() < 0.65 else "med"
         width, height = self.map.cols * self.map.tile, self.map.rows * self.map.tile
-        half_w, half_h = config.WIDTH / config.ZOOM / 2, config.HEIGHT / config.ZOOM / 2
+        half_w, half_h = self._edge()
         spot = Vector2(min(max(pos.x, half_w), width - half_w), min(max(pos.y, half_h), height - half_h))
         for ring in range(6):  # a flyer can die over a wall or a rock
             for turn in range(8 if ring else 1):
@@ -448,12 +463,15 @@ class World:
         zombie.anim += dt
         zombie.bite = max(0.0, zombie.bite - dt)
         zombie.squeeze = max(0.0, zombie.squeeze - dt)
+        zombie.lunge_wait -= dt
         if kind.summons:
             self._summon(zombie, dt)
         if zombie.airborne:
             self._fly(zombie, dt)
             return
         if kind.charges and self._charging(zombie, dt):
+            return
+        if zombie.lunge > 0 and self._lunging(zombie, dt):
             return
         distance = zombie.pos.distance_to(player.pos)
         in_reach = distance <= kind.radius + config.PLAYER_RADIUS + 4
@@ -465,7 +483,10 @@ class World:
                 return
 
         target, barricade = player.pos, None
-        if not in_reach and not self._sees_player(zombie):
+        sees = not in_reach and self._sees_player(zombie)
+        if sees:
+            target = self._intercept(zombie, distance)
+        elif not in_reach:
             cell = self.map.cell_of(zombie.pos)
             options = [c for c in neighbours(cell, self.map.cols, self.map.rows) if c in self._field]
             if options and self._field.get(cell) != 0:
@@ -503,9 +524,42 @@ class World:
             if zombie.cooldown < kind.interval / 2:
                 zombie.cooldown = min(kind.interval / 2, zombie.cooldown + dt / 4)
             self._unjam(zombie, dt)
+            if (sees and distance <= config.LUNGE_RANGE and zombie.lunge_wait <= 0 and waves.tier(self.wave)
+                    and not (kind.charges or kind.shoot_range)):
+                zombie.lunge = config.LUNGE_WINDUP + config.LUNGE_TIME
+                zombie.lunge_wait = config.LUNGE_EVERY
+                zombie.lunge_dir = (player.pos - zombie.pos).normalize()
+                return
             if toward.length_squared() > 0:
                 pace = zombie.speed * (config.HURRY if distance > config.HURRY_BEYOND else 1.0)
                 self.move(zombie.pos, toward.normalize() * pace * dt, kind.radius)
+
+    def _intercept(self, zombie: Zombie, distance: float) -> Vector2:
+        """Where to run: ahead of the player, each from its own side, so fleeing in a line stops working."""
+        rage = waves.tier(max(self.wave, 1))
+        aim = self.player.pos + self.player.velocity * min(1.0, distance / zombie.speed) * min(0.8, 0.4 * rage)
+        toward = aim - zombie.pos
+        if distance > 70 and toward.length_squared() > 0:
+            side = Vector2(-toward.y, toward.x).normalize()
+            aim += side * zombie.flank * min(distance * 0.6, 150) * (1.0 if rage else 0.4)
+        toward = aim - zombie.pos
+        if toward.length_squared() == 0:
+            return self.player.pos
+        step = zombie.pos + toward.normalize() * zombie.kind.radius * 1.5
+        return self.player.pos if self.blocked(step, zombie.kind.radius, zombie.pos) else aim
+
+    def _lunging(self, zombie: Zombie, dt: float) -> bool:
+        """Crouch, then dash along the line picked at the crouch. False once it may bite as usual."""
+        zombie.lunge = max(0.0, zombie.lunge - dt)
+        zombie.angle = math.atan2(zombie.lunge_dir.y, zombie.lunge_dir.x)
+        zombie.attacking = False
+        if zombie.lunge > config.LUNGE_TIME:
+            return True
+        if zombie.pos.distance_to(self.player.pos) <= zombie.kind.radius + config.PLAYER_RADIUS + 4:
+            zombie.lunge = 0.0  # arrived: bite this same step
+            return False
+        self.move(zombie.pos, zombie.lunge_dir * config.LUNGE_SPEED * dt, zombie.kind.radius)
+        return True
 
     def _unjam(self, zombie: Zombie, dt: float) -> None:
         """Zombies meeting at an opening can wedge each other for good, and the wave would never end."""

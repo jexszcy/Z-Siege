@@ -10,7 +10,8 @@ spec (see git history), which was not the intended game.
     .\build.ps1                                 # dist\Guntroller\Guntroller.exe
 
 Pictures were generated with Google Flow and are kept in `art/raw/`; `tools/build_art.py` cuts them
-into game assets. Maps are generated at run time by `maps/generator.py`, audio from `tools/make_sounds.py`.
+into game assets; `tools/draw_art.py` draws the few that were not generated (fire, grave, skeleton, the
+three equipment icons). Maps are generated at run time by `maps/generator.py`, audio from `tools/make_sounds.py`.
 
 ## Game
 
@@ -20,18 +21,27 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   falloff, penetration, knockback, ejected casings.
 - Wooden plank barricades block the openings. Zombies tear planks off to reach the player.
   Holding E nails them back; letting go keeps the progress. No shooting while repairing, but
-  reloading works. The player walks through barricades. Bullets pass between planks and stop at walls and props.
+  reloading works. The player walks through barricades. Bullets pass between planks and over low cover
+  (logs, tyres, beds, carts, wheelchairs, gravestones, barrels: the ones with a short shadow), and stop at
+  walls, trees, rocks, vehicles and crate stacks. Nobody walks through either kind.
 - Each game builds a new large map: a lopsided compound with 6 to 11 barricades, cover and
   spawns. The camera keeps the player in the middle, zoomed 1.5x. Red arrows point to
   off-screen barricades under attack. Zombies spawn anywhere outside the walls, never on screen.
   A mini map (top right) shows walls, cover, barricades, every zombie and the player.
 - Five locations: forest, highway, hospital, graveyard, warehouse. Each has its own ground,
-  walls, props and horror zombies.
+  walls, props and horror zombies. All creatures are drawn from straight above.
+- Every location moves: burning wrecks, ambulance lights and blowing paper (highway); fireflies, leaves and
+  mist (forest); flickering lamps, sparking cables and drips (hospital); hands clawing out of graves, wisps
+  and fog (graveyard); bubbling barrels, steam vents, a turning beacon and sparks (warehouse). Decoration only.
 - Endless waves. Health refills when each wave starts, and clearing one pays a bonus.
-  Zombies grow a little tougher and faster every wave, with a bigger step every 5 waves (waves
-  6, 11, 16); walking speed never passes the player's. Kill money grows with their toughness.
-  A zombie that touches the player hits at once, then again at its own pace. Off screen they rush,
-  so they can spawn anywhere on the map without trickling in.
+  Zombies grow a little every wave. Every 5 waves (6, 11, 16, ...) they gain a rage level: about +35%
+  health, +14% speed and +25% damage on top, a coloured light under their feet and a banner saying so.
+  From rage 1 they also head for where the player is going, and lunge when close (a flash, then a dash
+  along a fixed line: sidestep it). Zombies come in from their own side from the first wave, more widely
+  from rage 1. More can be on the map at once (40, then 50, 60, 70). Late runners outpace a player
+  without the speed boost. Kill money grows with their toughness. A zombie that touches the player hits
+  at once, then again at its own pace. Off screen they rush, so they can spawn anywhere on the map
+  without trickling in.
 
   | From wave | Zombie | Behaviour |
   |---|---|---|
@@ -54,6 +64,9 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   detail panel on the right. Click selects, double-click buys (the panel button buys in one click);
   arrows and Enter do the same. Ammo packs have no limit, gun upgrades go from 1 to 5 stars (each
   adds 25% damage). Refused purchases say why. Pistol ammo is unlimited.
+- Equipment with 1 to 5 stars: Scope (7% wider view per star; the sniper rifle adds 20% while it is in
+  hand), Stabiliser (10% tighter spread per star, every gun), Drum mag (15% more rounds per star,
+  every gun).
 - An empty gun reloads by itself when there is ammo for it.
 - Health also creeps back after 8 s without damage.
 

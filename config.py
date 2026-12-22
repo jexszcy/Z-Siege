@@ -25,6 +25,11 @@ START_MONEY = 0
 
 ARMOR_POINTS = 100.0
 ARMOR_SOAK = 0.7  # share of each hit the vest takes while it lasts
+SCOPE_STEP = 0.07  # extra view per scope star
+SNIPER_VIEW = 0.2  # extra view while the sniper rifle is in hand
+VIEW_MAX = 1.0 + SCOPE_STEP * 5 + SNIPER_VIEW
+ACCURACY_STEP = 0.1  # less spread per stabiliser star
+MAGAZINE_STEP = 0.15  # more rounds per magazine star
 MAX_STARS = 5
 STAR_DAMAGE = 0.25  # extra damage per star above the first, so 5 stars doubles it
 
@@ -49,4 +54,9 @@ HURRY_BEYOND = 560.0  # off screen, zombies rush: they still spawn anywhere with
 HURRY = 1.8
 MED_DROP_HP = 30
 PICKUP_REACH = 34.0
-MAX_ALIVE = 40  # ponytail: separation is O(n^2); use a spatial hash before raising this a lot
+# From the first rage level (wave 6) they lunge. The line is fixed at the crouch, so sidestep it.
+LUNGE_RANGE = 80.0  # px from the player
+LUNGE_WINDUP = 0.15
+LUNGE_TIME = 0.32
+LUNGE_SPEED = 420.0
+LUNGE_EVERY = 3.5

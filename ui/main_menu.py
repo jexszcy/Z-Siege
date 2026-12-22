@@ -2,6 +2,7 @@ import pygame
 
 import config
 from engine import asset_manager as assets
+from ui import ambient as fx
 from engine.animation import Animation
 from engine.scene_manager import Scene
 from entities.zombie import KINDS
@@ -15,6 +16,14 @@ HELP = (
     "Wheel or 1-8: change gun        B: shop        Hold E: repair barricade        Space: start wave",
 )
 CARD = (228, 128)
+# a little life on each location card: (effect, x, y as a share of the card, phase)
+TEASERS = {
+    "forest": [(fx.firefly, x / 7, 0.3 + x % 3 * 0.2, x / 6) for x in range(1, 7)] + [(fx.leaf, 0.5, 0.4, 0.2)],
+    "highway": [(fx.fire, 0.76, 0.72, 0.1), (fx.fire, 0.2, 0.3, 0.6), (fx.litter, 0.4, 0.6, 0.5)],
+    "hospital": [(fx.lamp, 0.5, 0.3, 0.3), (fx.sparks, 0.82, 0.3, 0.7), (fx.drip, 0.25, 0.7, 0.0)],
+    "graveyard": [(fx.grave, 0.72, 0.66, 0.3), (fx.fog, 0.4, 0.6, 0.4), (fx.wisp, 0.3, 0.4, 0.6)],
+    "warehouse": [(fx.steam, 0.25, 0.8, 0.1), (fx.bubbles, 0.62, 0.55, 0.4), (fx.beacon, 0.86, 0.22, 0.0)],
+}
 BESTIARY = [kind for kind in KINDS.values() if kind.weight]  # in the order they appear
 
 
@@ -82,6 +91,11 @@ class TitleScene(Scene):
             edge = AMBER if chosen else BONE if rect.collidepoint(mouse) else EDGE
             plate(screen, rect.inflate(12, 12).union(rect.move(0, 40)), PANEL, edge, 3 if chosen else 2)
             screen.blit(thumb, rect)
+            screen.set_clip(rect)
+            for effect, x, y, phase in TEASERS[theme]:
+                effect(screen, pygame.Vector2(rect.x + x * rect.w, rect.y + y * rect.h),
+                       pygame.time.get_ticks() / 1000, phase)
+            screen.set_clip(None)
             draw_text(screen, config.THEMES[theme], 27, (rect.centerx, rect.bottom + 20), BONE if chosen else DIM)
         for i, (walker, kind) in enumerate(zip(self.walkers, BESTIARY)):
             x = middle + (i - (len(BESTIARY) - 1) / 2) * 148
