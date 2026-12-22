@@ -3,6 +3,7 @@
 Sprite sheets were generated on flat magenta. Pictures per theme:
     bg_<theme>.jpg       top-down ground
     zombies_<theme>.jpg  4 rows (walker, runner, brute, bloater) x 4 walk frames, facing right
+    mutants_<theme>.jpg  4 rows (flyer, splitter, summoner, tanker) x 4 frames; skeleton.jpg one row
     objects_<theme>.jpg  wall block, prop 1, prop 2, prop 3 (left to right)
 plus player.jpg and player_new.jpg (gun poses), icons_*.jpg (shop pictures) and planks.jpg.
 """
@@ -23,7 +24,14 @@ RAW = ROOT / "art" / "raw"
 ASSETS = ROOT / "assets"
 
 THEMES = ("forest", "highway", "hospital", "graveyard", "warehouse")
-KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}  # longest side in game px
+# longest side in game px. Each tuple is one 4x4 sheet, a kind per row.
+KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}
+MUTANTS = {"flyer": 104, "splitter": 92, "summoner": 90, "tanker": 116}
+SPLITS = {"splitter2": 76, "splitter3": 62, "splitter4": 50}  # the same art, smaller each generation
+SKELETON = 72
+# The generator does not always obey "facing right". Degrees to turn a row, and frames to swap out.
+TURN = {("forest", "flyer"): -90, ("graveyard", "flyer"): -90}
+FRAMES = {("graveyard", "splitter"): (1, 1, 2, 3)}  # the first one faces the camera
 # wall art: (part of the block that makes one tile, brightness). Smaller part = bigger detail.
 WALL_STYLE = {"forest": (0.34, 0.85), "highway": (1.0, 0.8), "hospital": (0.29, 0.66),
               "graveyard": (1.0, 1.15), "warehouse": (0.6, 0.9)}
@@ -91,6 +99,30 @@ def blobs(img: Image.Image, count: int) -> list[tuple[int, int, int, int]]:
         current.append(box)
     rows.append(current)
     return [box for row in rows for box in sorted(row)]
+
+
+def alone(sprite: Image.Image) -> Image.Image:
+    """Erase slivers of neighbouring figures that fell inside this figure's box."""
+    mask = sprite.getchannel("A").point(lambda v: 255 if v > 40 else 0)
+    pixels, (width, height), groups, seen = mask.load(), mask.size, [], set()
+    for start in ((x, y) for y in range(height) for x in range(width)):
+        if not pixels[start] or start in seen:
+            continue
+        seen.add(start)
+        group, stack = [], [start]
+        while stack:
+            x, y = stack.pop()
+            group.append((x, y))
+            for near in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= near[0] < width and 0 <= near[1] < height and pixels[near] and near not in seen:
+                    seen.add(near)
+                    stack.append(near)
+        groups.append(group)
+    keep = Image.new("L", mask.size)
+    for point in max(groups, key=len):
+        keep.putpixel(point, 255)
+    sprite.putalpha(ImageChops.multiply(sprite.getchannel("A"), keep.filter(ImageFilter.MaxFilter(5))))
+    return sprite
 
 
 def place(cell: int, sprite: Image.Image, anchor: tuple, angle: float = 0.0, dx: float = 0.0) -> Image.Image:
@@ -169,31 +201,48 @@ def blood_pool(cell: int, radius: float, seed: int) -> Image.Image:
     return pool.filter(ImageFilter.GaussianBlur(1.2))
 
 
+def zombie_sheet(theme: str, kind: str, crops: list, longest: int, seed: int) -> int:
+    """Walk, attack and death rows from four walk frames. Returns the cell size."""
+    scale = longest * ZOOM / max(max(c.size) for c in crops)
+    sprites = [shrink(c, scale) for c in crops]
+    cell = int(max(max(s.size) for s in sprites) * 1.3) // 2 * 2
+    mid = [(s.width / 2, s.height / 2) for s in sprites]
+    walk = [place(cell, sprites[i], mid[i]) for i in (0, 1, 2, 3, 2, 1)]
+    attack = [place(cell, sprites[0], mid[0], dx=longest * ZOOM * lunge) for lunge in (0, 0.05, 0.11, 0.15, 0.08, 0.03)]
+    death = []
+    for i in range(6):
+        body = ImageEnhance.Brightness(sprites[0]).enhance(1 - i * 0.09)
+        size = 1 - i * 0.025
+        body = body.resize((round(body.width * size), round(body.height * size)))
+        frame = blood_pool(cell, longest * ZOOM * (0.12 + i * 0.07), seed)
+        frame.alpha_composite(place(cell, body, (body.width / 2, body.height / 2), i * 14))
+        death.append(frame)
+    folder = ASSETS / "sprites" / theme
+    folder.mkdir(parents=True, exist_ok=True)
+    strip([walk, attack, death]).save(folder / f"zombie_{kind}.png")
+    return cell
+
+
+def walk_rows(name: str, kinds: dict) -> dict:
+    """kind -> its four cut-out frames, from a sheet with one kind per row."""
+    art = keyed(RAW / f"{name}.jpg")
+    found = sorted(blobs(art, 4 * len(kinds)), key=lambda b: b[1] + b[3])  # top to bottom, then
+    boxes = [box for i in range(0, len(found), 4) for box in sorted(found[i:i + 4])]  # left to right
+    return {kind: [alone(art.crop(box)) for box in boxes[row * 4:row * 4 + 4]] for row, kind in enumerate(kinds)}
+
+
 def build_zombies(theme: str) -> dict:
-    art = keyed(RAW / f"zombies_{theme}.jpg")
-    boxes = blobs(art, 16)
-    cells = {}
-    for row, (kind, longest) in enumerate(KINDS.items()):
-        crops = [art.crop(box) for box in boxes[row * 4:row * 4 + 4]]
-        scale = longest * ZOOM / max(max(c.size) for c in crops)
-        sprites = [shrink(c, scale) for c in crops]
-        cell = int(max(max(s.size) for s in sprites) * 1.3) // 2 * 2
-        mid = [(s.width / 2, s.height / 2) for s in sprites]
-        walk = [place(cell, sprites[i], mid[i]) for i in (0, 1, 2, 3, 2, 1)]
-        attack = [place(cell, sprites[0], mid[0], dx=longest * ZOOM * lunge) for lunge in (0, 0.05, 0.11, 0.15, 0.08, 0.03)]
-        death = []
-        for i in range(6):
-            body = ImageEnhance.Brightness(sprites[0]).enhance(1 - i * 0.09)
-            size = 1 - i * 0.025
-            body = body.resize((round(body.width * size), round(body.height * size)))
-            frame = blood_pool(cell, longest * ZOOM * (0.12 + i * 0.07), row * 10 + 1)
-            frame.alpha_composite(place(cell, body, (body.width / 2, body.height / 2), i * 14))
-            death.append(frame)
-        folder = ASSETS / "sprites" / theme
-        folder.mkdir(parents=True, exist_ok=True)
-        strip([walk, attack, death]).save(folder / f"zombie_{kind}.png")
-        cells[kind] = cell
-    return cells
+    frames = walk_rows(f"zombies_{theme}", KINDS) | walk_rows(f"mutants_{theme}", MUTANTS)
+    frames |= walk_rows("skeleton", {"skeleton": SKELETON})
+    for kind in frames:
+        if (theme, kind) in FRAMES:
+            frames[kind] = [frames[kind][i] for i in FRAMES[theme, kind]]
+        if (theme, kind) in TURN:
+            frames[kind] = [f.rotate(TURN[theme, kind], expand=True) for f in frames[kind]]
+    frames |= {name: frames["splitter"] for name in SPLITS}
+    sizes = KINDS | MUTANTS | SPLITS | {"skeleton": SKELETON}
+    return {kind: zombie_sheet(theme, kind, frames[kind], longest, row * 10 + 1)
+            for row, (kind, longest) in enumerate(sizes.items())}
 
 
 def build_objects(theme: str) -> None:

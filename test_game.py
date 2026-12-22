@@ -1,3 +1,4 @@
+import random
 """Run: python test_game.py"""
 
 import os
@@ -20,6 +21,7 @@ from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
 from ui.minimap import RECT, ZOMBIES, MiniMap
 from ui import overlays
+from entities.projectile import Pickup
 from ui.shop import BUY_RECT, CLOSE_RECT, OFFERS, Offer, ShopView, quote
 
 DT = 1 / 60
@@ -181,19 +183,21 @@ def test_repair() -> None:
 
 def test_zombies_reach_player() -> None:
     """On several random maps per location, every kind must be able to break in from outside."""
-    for theme, name in ((t, k) for t in config.THEMES for k in KINDS):
+    for theme, name in ((t, k) for t in config.THEMES for k, kind in KINDS.items() if kind.weight):
         world = new_world(theme)
         for spawn in world.rng.sample(world.map.spawns, 4):
             world.spawn(name, spawn)
         arrived: set[int] = set()
+        close = config.KEEP_DISTANCE + 10 if KINDS[name].shoot_range else 110
         for _ in range(round(200 / DT)):
             world.player.hp = config.PLAYER_HP  # immortal
             world.update(DT, Controls())
-            arrived |= {id(z) for z in world.zombies if z.pos.distance_to(world.player.pos) < 110}
-            if len(arrived) == 4:
+            arrived |= {z.uid for z in world.zombies if z.kind.name == name and z.pos.distance_to(world.player.pos) < close}
+            if len(arrived) >= 4:
                 break
-        assert len(arrived) == 4, (theme, name, len(arrived))
-        assert any(not b.intact for b in world.barricades), (theme, name)
+        assert len(arrived) >= 4, (theme, name, len(arrived))
+        if not (KINDS[name].fly_speed or KINDS[name].shoot_range):  # the rest have to break in
+            assert any(not b.intact for b in world.barricades), (theme, name)
 
 
 def test_spawns_cover_the_map() -> None:
@@ -249,7 +253,7 @@ def test_hurt_and_death() -> None:
     assert world.player.hp == config.PLAYER_HP - KINDS["brute"].damage
     world.damage_zombie(zombie, 1e6)
     world.zombies.clear()
-    run(world, config.REGEN_DELAY + 4)
+    run(world, config.REGEN_DELAY + config.PLAYER_HP / config.REGEN_RATE)
     assert world.player.hp == config.PLAYER_HP
     world.player.hurt(1e6)
     assert world.over
@@ -259,24 +263,29 @@ def test_waves_and_money() -> None:
     walker, runner, brute, bloater = (KINDS[n] for n in ("walker", "runner", "brute", "bloater"))
     assert runner.speed > walker.speed > brute.speed and runner.damage < walker.damage < brute.damage
     assert brute.hp > walker.hp > runner.hp and bloater.blast_damage > 0
-    assert [waves.wave_size(w) for w in (1, 2, 3)] == [6, 10, 14]
+    assert [waves.wave_size(w) for w in (1, 2, 3, 40)] == [8, 13, 18, 90]
     assert waves.reward("brute", 5) > waves.reward("runner", 5) > waves.reward("walker", 5) > waves.reward("walker", 1)
 
     world = World(GameMap("forest", seed=2), seed=2)
     seen = {}
-    for wave in range(1, 9):
+    for wave in range(1, 13):
+        world.born.clear()
         world.skip_break()
         world.update(DT, Controls())
         assert world.wave == wave and world.in_wave
         seen[wave] = {*world.queue, *(z.kind.name for z in world.zombies)}
         world.queue.clear()
-        for zombie in list(world.zombies):
-            world.damage_zombie(zombie, 1e9)
-        world.zombies.clear()
+        while world.zombies or world.born:
+            for zombie in list(world.zombies):
+                world.damage_zombie(zombie, 1e9)
+            world.zombies, world.born[:] = list(world.born), []
         world.update(DT, Controls())
         assert not world.in_wave
     assert seen[1] == {"walker"}
-    assert "runner" in seen[3] and "brute" in seen[5] and "bloater" in seen[7]
+    for wave, name in ((3, "runner"), (5, "brute"), (6, "flyer"), (7, "bloater"), (8, "splitter"), (10, "tanker"),
+                       (12, "summoner")):
+        assert name in seen[wave], (wave, name)
+    assert set().union(*(seen[w] for w in range(1, 6))) == {"walker", "runner", "brute"}, "no specials early"
 
 
 def test_shop_and_switching() -> None:
@@ -483,6 +492,179 @@ def test_heavy_weapons() -> None:
     assert gun.rounds + gun.reserve == gun.spec.reserve, "nothing lost but the one rocket"
     run(world, 3.0)
     assert gun.rounds == 1, "reloads itself, and never holds two"
+
+
+def still(world: World, seconds: float, **controls) -> None:
+    """Run the game with the player standing (world.update, so every rule applies)."""
+    run(world, seconds, **{"aim": world.player.pos + Vector2(500, 0), **controls})
+
+
+def test_wave_refills_health() -> None:
+    world = new_world()
+    world.player.hp = 12
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert world.in_wave and world.player.hp == world.player.max_hp
+    world.queue.clear()
+    world.zombies.clear()
+    money = world.money
+    world.update(DT, Controls())
+    assert not world.in_wave and world.money == money + waves.clear_bonus(1)
+
+
+def test_bite_is_immediate() -> None:
+    world = new_world()
+    zombie, = line_up(world, (30,))
+    zombie.pos = world.player.pos + Vector2(30, 0)
+    world.update(DT, Controls())
+    assert world.player.hp == world.player.max_hp - zombie.damage, "no wind-up on contact"
+    still(world, zombie.kind.interval - 0.2)
+    assert world.player.hp == world.player.max_hp - zombie.damage, "but not every frame"
+    still(world, 0.4)
+    assert world.player.hp == world.player.max_hp - zombie.damage * 2
+
+
+def test_toughness_steps() -> None:
+    for wave in range(1, 30):
+        assert waves.hp_scale(wave + 1) > waves.hp_scale(wave)
+        assert waves.speed_scale(wave + 1) >= waves.speed_scale(wave)
+    assert waves.hp_scale(6) - waves.hp_scale(5) > 2 * (waves.hp_scale(5) - waves.hp_scale(4)), "a step every 5"
+    assert waves.speed_scale(100) == 1.35 and waves.damage_scale(100) == 1.5, "not absurd"
+    world = new_world()
+    world.wave = 40
+    assert world.spawn("runner", world.player.pos).speed < config.PLAYER_SPEED
+    for wave in range(1, 25):
+        names = waves.composition(wave, random.Random(wave))
+        assert len(names) == waves.wave_size(wave)
+        for kind in KINDS.values():
+            if kind.weight and kind.first_wave == wave:
+                assert kind.name in names, f"{kind.name} debuts on wave {wave}"
+            if (most := waves.limit(kind.name, wave)) is not None and kind.first_wave <= wave:
+                assert names.count(kind.name) <= most + 1
+
+
+def test_flyer() -> None:
+    world = new_world()
+    start = max(world.map.spawns, key=lambda s: s.distance_to(world.player.pos))
+    flyer = world.spawn("flyer", start)
+    assert flyer.airborne
+    crossed = False
+    for _ in range(3000):
+        world.update(DT, Controls())
+        crossed |= (int(flyer.pos.x // world.map.tile), int(flyer.pos.y // world.map.tile)) in world.map.walls
+        if not flyer.airborne:
+            break
+    assert not flyer.airborne and crossed, "it flies over walls and props, then lands"
+    assert 60 <= flyer.pos.distance_to(world.player.pos) <= config.LAND_DISTANCE + 1
+    assert not world.blocked(flyer.pos, flyer.kind.radius, flyer.pos)
+
+
+def test_splitter() -> None:
+    world = new_world()
+    world.spawn("splitter", world.player.pos + Vector2(200, 0))
+    bodies = 0
+    while world.zombies:
+        for zombie in list(world.zombies):
+            world.damage_zombie(zombie, 10_000)
+            bodies += 1
+        world.zombies = []
+        assert world.remaining == len(world.born), "the wave is not over while pieces are on their way"
+        world.update(DT, Controls())
+    assert bodies == 1 + 2 + 4 + 8
+
+    world = new_world()  # one rocket must not wipe out the whole family
+    world.spawn("splitter", world.player.pos + Vector2(200, 0))
+    world.blast(world.player.pos + Vector2(200, 0), 130, 10_000)
+    assert len(world.born) == 2
+
+
+def endure(world: World, seconds: int) -> None:
+    """Run a while with the player patched up each second, so the fight never ends."""
+    for _ in range(seconds * 2):
+        world.player.hp = world.player.max_hp
+        still(world, 0.5)
+
+
+def test_summoner() -> None:
+    world = new_world()
+    summoner = world.spawn("summoner", world.player.pos + Vector2(250, 0))
+    summoner.pos = world.player.pos + Vector2(250, 0)
+    still(world, 1.0)
+    assert world.player.hp == world.player.max_hp - summoner.damage, "a cheap bolt from range"
+    endure(world, 10)
+    assert len(summoner.minions) == 1, "one skeleton every 10 s"
+    endure(world, 40)
+    assert len(summoner.minions) == 3, "never more than three"
+    money = world.money
+    world.damage_zombie(summoner.minions[0], 10_000)
+    assert world.money == money, "skeletons are not a money farm"
+    endure(world, 9)
+    assert len([m for m in summoner.minions if not m.dead]) == 2
+    endure(world, 2)
+    assert len(summoner.minions) == 3, "resummons ten seconds after a loss"
+
+
+def test_bolt_can_be_dodged() -> None:
+    world = new_world()
+    summoner = world.spawn("summoner", world.player.pos + Vector2(250, 0))
+    summoner.pos = world.player.pos + Vector2(250, 0)
+    world.update(DT, Controls())
+    assert world.bolts
+    summoner.dead = True
+    run(world, 1.5, move=Vector2(0, 1))
+    assert world.player.hp == world.player.max_hp
+
+
+def test_tanker_charge() -> None:
+    for dodge in (False, True):
+        world = new_world()
+        tanker = world.spawn("tanker", world.player.pos + Vector2(200, 0))
+        tanker.pos = world.player.pos + Vector2(200, 0)
+        world.update(DT, Controls())
+        assert tanker.charge == "windup" and world.player.hp == world.player.max_hp
+        run(world, 1.3, move=Vector2(0, 1) if dodge else Vector2())
+        hit = world.player.hp < world.player.max_hp
+        assert hit != dodge, f"dodge={dodge}: it runs at where you were"
+
+
+def test_drops() -> None:
+    world = new_world()
+    world.player.hp = 50
+    world._drop(world.player.pos)
+    world.update(DT, Controls())
+    assert not world.pickups and 0 <= world.player.hp - (50 + config.MED_DROP_HP) < 1, "pistol only: a med kit"
+    world.player.hp = world.player.max_hp
+    world._drop(world.player.pos)
+    world.update(DT, Controls())
+    assert len(world.pickups) == 1, "a med kit waits until it is needed"
+    run(world, 26)
+    assert not world.pickups
+
+    gun = arm(world, SMG)
+    kinds = set()
+    for _ in range(40):
+        world._drop(world.player.pos + Vector2(300, 0))
+        kinds.add(world.pickups.pop().kind)
+    assert kinds == {"ammo", "med"}
+    reserve = gun.reserve
+    world.pickups.append(Pickup("ammo", world.player.pos))
+    world.update(DT, Controls())
+    assert gun.reserve == reserve + gun.spec.reserve // 4 and not world.pickups
+
+    world._drop(Vector2(0, 0))  # died in the far corner: still put where the player can go
+    pickup = world.pickups[-1]
+    assert not world.blocked(pickup.pos, config.PLAYER_RADIUS, pickup.pos, planks=False)
+    assert pickup.pos.x >= config.WIDTH / config.ZOOM / 2 and pickup.pos.y >= config.HEIGHT / config.ZOOM / 2
+
+
+def test_walls_shield_from_blasts() -> None:
+    world = new_world()
+    x, y = next((x, y) for x, y in world.map.walls
+                if (x - 1, y) not in world.map.walls and (x + 1, y) not in world.map.walls)
+    hidden = world.spawn("brute", world.player.pos)
+    hidden.pos = world.map.centre((x + 1, y))
+    world.blast(world.map.centre((x - 1, y)), 130, 100)
+    assert hidden.hp == hidden.max_hp
 
 
 def test_scene_input() -> None:

@@ -50,3 +50,19 @@ class Effect:
         self.kind, self.pos, self.angle, self.data = kind, Vector2(pos), angle, data
         self.life = life
         self.age = 0.0
+
+
+class Bolt:
+    """A summoner's slow glowing shot. Walls stop it; it can be side-stepped."""
+
+    def __init__(self, pos: Vector2, velocity: Vector2, damage: float) -> None:
+        self.pos, self.velocity, self.damage = Vector2(pos), Vector2(velocity), damage
+        self.life = 4.0
+
+
+class Pickup:
+    """Supplies a zombie left behind: kind "ammo" or "med"."""
+
+    def __init__(self, kind: str, pos: Vector2) -> None:
+        self.kind, self.pos = kind, Vector2(pos)
+        self.life = 25.0

@@ -1,28 +1,66 @@
+"""What each wave sends. Zombies grow a little every wave, with a bigger step every five."""
+
 import random
 
 from entities.zombie import KINDS
 
+STEP = 5  # waves between the bigger jumps
+
+
+def tier(wave: int) -> int:
+    return (wave - 1) // STEP
+
 
 def wave_size(wave: int) -> int:
-    return 6 + 4 * (wave - 1)
+    return min(90, 8 + 5 * (wave - 1))
 
 
 def hp_scale(wave: int) -> float:
-    return 1.0 + 0.08 * (wave - 1)
+    return (1.0 + 0.08 * (wave - 1)) * (1.0 + 0.15 * tier(wave))
+
+
+def speed_scale(wave: int) -> float:
+    return min(1.35, 1.0 + 0.01 * (wave - 1) + 0.05 * tier(wave))
+
+
+def damage_scale(wave: int) -> float:
+    return 1.0 + 0.1 * min(tier(wave), 5)
 
 
 def reward(kind_name: str, wave: int) -> int:
-    """Stronger zombies pay more, both by type and as waves toughen them."""
+    """Pay grows exactly as fast as toughness does."""
     return round(KINDS[kind_name].reward * hp_scale(wave))
 
 
+def clear_bonus(wave: int) -> int:
+    return 40 + 20 * wave
+
+
 def spawn_interval(wave: int) -> float:
-    return max(0.35, 1.6 - 0.1 * wave)
+    return max(0.22, 1.0 - 0.07 * wave)
+
+
+def limit(kind_name: str, wave: int) -> int | None:
+    """Most of the nastier ones per wave, so a bad roll cannot make a wave hopeless."""
+    first = KINDS[kind_name].first_wave
+    return {
+        "flyer": min(12, 2 + (wave - first)),
+        "splitter": min(5, 1 + (wave - first) // 3),
+        "summoner": min(3, 1 + (wave - first) // STEP),
+        "tanker": min(5, 1 + (wave - first) // 4),
+        "brute": min(8, 1 + (wave - first) // 2),
+    }.get(kind_name)
 
 
 def composition(wave: int, rng: random.Random) -> list[str]:
-    available = [k for k in KINDS.values() if k.first_wave <= wave]
+    available = [k for k in KINDS.values() if k.weight and k.first_wave <= wave]
     names = rng.choices([k.name for k in available], [k.weight for k in available], k=wave_size(wave))
+    seen: dict[str, int] = {}
+    for i, name in enumerate(names):
+        seen[name] = seen.get(name, 0) + 1
+        most = limit(name, wave)
+        if most is not None and seen[name] > most:
+            names[i] = "walker"
     # A newly unlocked mutant always shows up on its first wave.
     names[-1:] = [next((k.name for k in available if k.first_wave == wave), names[-1])]
     return names

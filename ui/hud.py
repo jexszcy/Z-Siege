@@ -5,6 +5,7 @@ from pygame import Vector2
 
 import config
 from engine import asset_manager as assets
+from systems import waves
 from systems.world import World
 from ui.camera import HALF, Camera
 from ui.shop import GUN_ICONS
@@ -34,6 +35,8 @@ def _wave(screen: pygame.Surface, world: World) -> None:
     plate(screen, WAVE, SEE_THROUGH)
     if world.in_wave:
         title, note = f"WAVE {world.wave}", f"{world.remaining} zombies left"
+        if world.wave > 1 and (world.wave - 1) % waves.STEP == 0:
+            note = f"They grow stronger. {world.remaining} left"
     else:
         title = f"WAVE {world.wave + 1} IN {math.ceil(world.break_left)}s"
         note = "Space: start now    B: shop"

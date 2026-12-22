@@ -27,10 +27,25 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   A mini map (top right) shows walls, cover, barricades, every zombie and the player.
 - Five locations: forest, highway, hospital, graveyard, warehouse. Each has its own ground,
   walls, props and horror zombies.
-- Endless waves, more zombies each wave and tougher each wave.
-  Walker; runner (wave 3, fast, low damage); brute (wave 5, very slow, tanky, huge damage);
-  bloater (wave 7, explodes on death).
-- Money per kill depends on zombie type and wave.
+- Endless waves. Health refills when each wave starts, and clearing one pays a bonus.
+  Zombies grow a little tougher and faster every wave, with a bigger step every 5 waves (waves
+  6, 11, 16); walking speed never passes the player's. Kill money grows with their toughness.
+  A zombie that touches the player hits at once, then again at its own pace. Off screen they rush,
+  so they can spawn anywhere on the map without trickling in.
+
+  | From wave | Zombie | Behaviour |
+  |---|---|---|
+  | 1 | Walker | Plain. |
+  | 3 | Runner | Fast, low damage. |
+  | 5 | Brute | Very slow, tanky, huge damage. |
+  | 6 | Flyer | Flies over walls, props and planks, lands about two people away, then walks. |
+  | 7 | Bloater | Explodes on death. |
+  | 8 | Splitter | Splits in two when killed, three times over (15 bodies in all). |
+  | 10 | Tanker | Shows a red lane, then charges to where the player was. Stunned afterwards. |
+  | 12 | Summoner | Throws weak bolts from range; raises a skeleton every 10 s, at most 3 alive. |
+
+- Kills sometimes drop an ammo box or a med kit (more often from big zombies). Walk over it to
+  take it; it blinks and vanishes after 25 s. A med kit waits while health is full.
 - Guns: pistol, SMG, shotgun, Jack Shotgun (automatic), assault rifle, sniper rifle,
   flamethrower, RPG. The sniper shows a laser guide and its round goes through every zombie in line.
   Flames pass through a crowd and keep it burning for 2 s. A rocket explodes on what it hits; the
@@ -40,7 +55,7 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   arrows and Enter do the same. Ammo packs have no limit, gun upgrades go from 1 to 5 stars (each
   adds 25% damage). Refused purchases say why. Pistol ammo is unlimited.
 - An empty gun reloads by itself when there is ammo for it.
-- Health returns after 5 s without damage.
+- Health also creeps back after 8 s without damage.
 
 ## Controls
 

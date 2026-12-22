@@ -15,7 +15,7 @@ from systems.barricades import Barricade
 from systems.weapons import WEAPONS
 from systems.world import World, heading
 from ui.camera import Camera
-from ui.widgets import BLOOD as RED, SICK as GREEN, draw_bar, draw_text
+from ui.widgets import AMBER, BLOOD as RED, SICK as GREEN, draw_bar, draw_text
 
 GUN_ROWS = {spec.name: row for row, spec in enumerate(WEAPONS)}
 ANGLE_STEP = 8  # degrees; limits the rotation cache
@@ -40,9 +40,9 @@ def zombie_art(theme: str, kind: str) -> tuple[str, int]:
 def zombie_frame(zombie: Zombie) -> tuple[int, int]:
     """(sheet row, column). Attack frames are timed so the lunge lands with the damage."""
     if zombie.attacking:
-        progress = 1 - zombie.cooldown / zombie.kind.interval
-        return 1, (min(int(progress * 6), 5) + 4) % 6
-    return 0, frame_index(zombie.anim, 4 + zombie.kind.speed / 15, 6)
+        return 1, (min(int(zombie.swing * 6), 5) + 4) % 6
+    rate = 11 if zombie.airborne else 4 + zombie.speed / 15
+    return 0, frame_index(zombie.anim, rate, 6)
 
 
 @cache
@@ -91,21 +91,24 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
         if camera.sees(Vector2(barricade.rect.center), 160):
             _draw_barricade(screen, barricade, index, camera, barricade is world.repairing)
 
+    _draw_pickups(screen, world, camera)
     for zombie in world.zombies:
-        if not camera.sees(zombie.pos, 120):
-            continue
-        row, col = zombie_frame(zombie)
-        pos = camera.to_screen(zombie.pos)
-        radius = int(zombie.kind.radius * ZOOM)
-        screen.blit(_shadow(radius), _shadow(radius).get_rect(center=pos))
-        sheet, cell = zombie_art(theme, zombie.kind.name)
-        blit_turned(screen, sheet, cell, row, col, zombie.angle, pos)
-        if zombie.burn > 0:
-            _flame(screen, pos + Vector2(random.uniform(-8, 8), random.uniform(-10, 4)), radius * 0.5)
-        if zombie.hp < zombie.max_hp:
-            draw_bar(screen, (pos.x - radius, pos.y - radius - 26, radius * 2, 5), zombie.hp / zombie.max_hp, RED)
+        if zombie.charge == "windup":
+            _draw_charge_warning(screen, zombie, camera)
+    # Flyers last, so they pass over everyone else.
+    for zombie in sorted(world.zombies, key=lambda z: z.airborne):
+        if camera.sees(zombie.pos, 120):
+            _draw_zombie(screen, theme, zombie, camera)
 
     _draw_player(screen, world, camera)
+
+    for bolt in world.bolts:
+        pos = camera.to_screen(bolt.pos)
+        screen.blit(_glow(30), _glow(30).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
+        tail = bolt.velocity.normalize() * 22
+        pygame.draw.line(screen, (120, 40, 170), pos - tail, pos, 7)
+        pygame.draw.circle(screen, (190, 90, 255), pos, 9)
+        pygame.draw.circle(screen, (240, 220, 255), pos, 4)
 
     for bullet in world.bullets:
         if bullet.spec.style == "flame":
@@ -137,6 +140,11 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
             for spread in (-0.9, -0.3, 0.4, 1.0):
                 begin = pos + heading(effect.angle + math.pi + spread) * (6 + effect.age * 80) * ZOOM
                 pygame.draw.line(screen, (170, 122, 70), begin, begin + heading(spread * 3) * 12, 4)
+        elif effect.kind == "text":
+            draw_text(screen, effect.data, 30, (pos.x, pos.y - 30 - effect.age * 34), AMBER)
+        elif effect.kind == "summon":
+            fade = 1 - effect.age / effect.life
+            pygame.draw.circle(screen, (176, 90, 255), pos, (10 + effect.age * 70) * ZOOM, max(1, int(6 * fade)))
         elif effect.kind == "blast":
             fire = effect.data == "fire"
             radius = ((130 if fire else 95) * effect.age / effect.life + 8) * ZOOM
@@ -191,6 +199,50 @@ def _aim_line(screen: pygame.Surface, world: World, camera: Camera, muzzle: floa
     pygame.draw.line(screen, (150, 24, 18), a, b, 3)
     pygame.draw.line(screen, (255, 92, 70), a, b, 1)
     pygame.draw.circle(screen, (255, 110, 90), b, 4)
+
+
+def _draw_zombie(screen: pygame.Surface, theme: str, zombie: Zombie, camera: Camera) -> None:
+    row, col = zombie_frame(zombie)
+    pos = camera.to_screen(zombie.pos)
+    radius = int(zombie.kind.radius * ZOOM)
+    if zombie.airborne:  # the shadow stays on the ground while the body rides above it
+        screen.blit(_shadow(radius * 2 // 3), _shadow(radius * 2 // 3).get_rect(center=(pos.x, pos.y + 16)))
+        pos = pos - Vector2(0, 30)
+    else:
+        screen.blit(_shadow(radius), _shadow(radius).get_rect(center=pos))
+    sheet, cell = zombie_art(theme, zombie.kind.name)
+    jolt = Vector2(random.uniform(-3, 3), random.uniform(-3, 3)) if zombie.charge == "windup" else Vector2()
+    blit_turned(screen, sheet, cell, row, col, zombie.angle, pos + jolt)
+    if zombie.burn > 0:
+        _flame(screen, pos + Vector2(random.uniform(-8, 8), random.uniform(-10, 4)), radius * 0.5)
+    if zombie.charge == "recover":
+        for i in range(3):  # seeing stars: free hits
+            turn = pygame.time.get_ticks() / 180 + i * math.tau / 3
+            pygame.draw.circle(screen, AMBER, pos + Vector2(math.cos(turn) * 18, math.sin(turn) * 7 - radius), 4)
+    if zombie.hp < zombie.max_hp:
+        draw_bar(screen, (pos.x - radius, pos.y - radius - 26, radius * 2, 5), zombie.hp / zombie.max_hp, RED)
+
+
+def _draw_charge_warning(screen: pygame.Surface, zombie: Zombie, camera: Camera) -> None:
+    """A red lane showing where the tanker is about to run."""
+    start = camera.to_screen(zombie.pos)
+    end = start + zombie.charge_dir * zombie.charge_left * ZOOM
+    side = Vector2(-zombie.charge_dir.y, zombie.charge_dir.x) * zombie.kind.radius * ZOOM
+    corners = [start + side, end + side, end - side, start - side]
+    blink = pygame.time.get_ticks() // 90 % 2
+    pygame.draw.polygon(screen, (255, 90, 60) if blink else (170, 40, 30), corners, 3)
+    pygame.draw.line(screen, (255, 90, 60), start, end, 2)
+
+
+def _draw_pickups(screen: pygame.Surface, world: World, camera: Camera) -> None:
+    ticks = pygame.time.get_ticks()
+    for pickup in world.pickups:
+        if not camera.sees(pickup.pos) or (pickup.life < 5 and ticks // 150 % 2):
+            continue  # blinks before it is gone
+        pos = camera.to_screen(pickup.pos)
+        screen.blit(_glow(33), _glow(33).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
+        picture = assets.icon("ammo" if pickup.kind == "ammo" else "medkit", 42, 36)
+        screen.blit(picture, picture.get_rect(center=(pos.x, pos.y - 3 + math.sin(ticks / 220) * 3)))
 
 
 def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:

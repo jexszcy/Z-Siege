@@ -16,6 +16,14 @@ ZOMBIES = {  # kind: (colour, dot radius)
     "runner": ((255, 80, 80), 2),
     "brute": ((200, 100, 255), 4),
     "bloater": ((240, 230, 60), 3),
+    "flyer": ((90, 230, 240), 3),
+    "splitter": ((255, 140, 200), 3),
+    "splitter2": ((255, 140, 200), 2),
+    "splitter3": ((255, 140, 200), 2),
+    "splitter4": ((255, 140, 200), 1),
+    "summoner": ((170, 110, 255), 4),
+    "tanker": ((255, 150, 40), 4),
+    "skeleton": ((225, 225, 210), 2),
 }
 
 
@@ -45,6 +53,10 @@ class MiniMap:
                 colour = (255, 255, 255)
             for x, y in barricade.cells:
                 screen.fill(colour, (RECT.x + x * SCALE - 1, RECT.y + y * SCALE - 1, SCALE + 2, SCALE + 2))
+
+        for pickup in world.pickups:
+            here = self.point(pickup.pos)
+            screen.fill((255, 255, 255), (here.x - 2, here.y - 2, 4, 4))
 
         for zombie in world.zombies:
             colour, radius = ZOMBIES[zombie.kind.name]

@@ -15,6 +15,7 @@ HELP = (
     "Wheel or 1-8: change gun        B: shop        Hold E: repair barricade        Space: start wave",
 )
 CARD = (228, 128)
+BESTIARY = [kind for kind in KINDS.values() if kind.weight]  # in the order they appear
 
 
 def card(index: int) -> pygame.Rect:
@@ -37,7 +38,7 @@ class TitleScene(Scene):
     def _load_walkers(self) -> None:
         theme = self.themes[TitleScene.selected]
         self.walkers = []
-        for kind in KINDS.values():
+        for kind in BESTIARY:
             sheet, cell = zombie_art(theme, kind.name)
             self.walkers.append(Animation(assets.sheet(sheet, cell)[0], fps=4 + kind.speed / 15))
 
@@ -82,9 +83,9 @@ class TitleScene(Scene):
             plate(screen, rect.inflate(12, 12).union(rect.move(0, 40)), PANEL, edge, 3 if chosen else 2)
             screen.blit(thumb, rect)
             draw_text(screen, config.THEMES[theme], 27, (rect.centerx, rect.bottom + 20), BONE if chosen else DIM)
-        for i, (walker, kind) in enumerate(zip(self.walkers, KINDS.values())):
-            x = middle + (i * 2 - 3) * 110
-            big = pygame.transform.smoothscale_by(walker.frame, 0.8)
+        for i, (walker, kind) in enumerate(zip(self.walkers, BESTIARY)):
+            x = middle + (i - (len(BESTIARY) - 1) / 2) * 148
+            big = pygame.transform.smoothscale_by(walker.frame, 0.7)
             screen.blit(big, big.get_rect(center=(x, 470)))
             draw_text(screen, kind.name.title(), 24, (x, 552), DIM)
         plate(screen, pygame.Rect(middle - 470, 582, 940, 88))
