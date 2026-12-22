@@ -15,7 +15,7 @@ from systems.barricades import Barricade
 from systems.weapons import WEAPONS
 from systems.world import World, heading
 from ui.camera import Camera
-from ui.widgets import GREEN, RED, draw_bar, draw_text
+from ui.widgets import BLOOD as RED, SICK as GREEN, draw_bar, draw_text
 
 GUN_ROWS = {spec.name: row for row, spec in enumerate(WEAPONS)}
 ANGLE_STEP = 8  # degrees; limits the rotation cache
@@ -100,13 +100,24 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
         screen.blit(_shadow(radius), _shadow(radius).get_rect(center=pos))
         sheet, cell = zombie_art(theme, zombie.kind.name)
         blit_turned(screen, sheet, cell, row, col, zombie.angle, pos)
+        if zombie.burn > 0:
+            _flame(screen, pos + Vector2(random.uniform(-8, 8), random.uniform(-10, 4)), radius * 0.5)
         if zombie.hp < zombie.max_hp:
             draw_bar(screen, (pos.x - radius, pos.y - radius - 26, radius * 2, 5), zombie.hp / zombie.max_hp, RED)
 
     _draw_player(screen, world, camera)
 
     for bullet in world.bullets:
-        if bullet.travelled > 16:
+        if bullet.spec.style == "flame":
+            if bullet.travelled > 40:  # it leaves the nozzle, not the man's chest
+                size = (7 + 30 * bullet.travelled / bullet.spec.reach) * ZOOM
+                pos, back = camera.to_screen(bullet.pos), bullet.velocity.normalize() * 11 * ZOOM
+                if bullet.travelled > 60:  # fill the gap to the puff behind
+                    _flame(screen, pos - back, size * 0.75)
+                _flame(screen, pos, size)
+        elif bullet.spec.style == "rocket":
+            _draw_rocket(screen, camera.to_screen(bullet.pos), bullet.velocity.normalize())
+        elif bullet.travelled > 16:
             tail = bullet.velocity.normalize() * min(70.0, bullet.travelled - 8) * ZOOM
             head = camera.to_screen(bullet.pos)
             pygame.draw.line(screen, (255, 150, 40), head - tail, head, 6)
@@ -127,9 +138,59 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
                 begin = pos + heading(effect.angle + math.pi + spread) * (6 + effect.age * 80) * ZOOM
                 pygame.draw.line(screen, (170, 122, 70), begin, begin + heading(spread * 3) * 12, 4)
         elif effect.kind == "blast":
-            radius = (95 * effect.age / effect.life + 8) * ZOOM
-            pygame.draw.circle(screen, (200, 230, 80), pos, radius, 8)
-            pygame.draw.circle(screen, (240, 250, 170), pos, radius * 0.5, 4)
+            fire = effect.data == "fire"
+            radius = ((130 if fire else 95) * effect.age / effect.life + 8) * ZOOM
+            if fire:
+                screen.blit(_glow(135), _glow(135).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
+                for i in range(9):
+                    _flame(screen, pos + heading(i * 0.7) * radius * 0.6, 26 * (1 - effect.age / effect.life) * ZOOM)
+            pygame.draw.circle(screen, (255, 160, 50) if fire else (200, 230, 80), pos, radius, 8)
+            pygame.draw.circle(screen, (255, 235, 170) if fire else (240, 250, 170), pos, radius * 0.5, 4)
+
+
+@lru_cache(maxsize=128)
+def _tongue(radius: int, variant: int) -> pygame.Surface:
+    """A ragged lick of fire: scattered see-through blobs, hotter toward the middle."""
+    rng = random.Random(variant)
+    surface = pygame.Surface((radius * 3, radius * 3), pygame.SRCALPHA)
+    for count, spread, size, color in ((7, 0.75, 0.55, (214, 62, 18, 120)), (6, 0.45, 0.45, (255, 140, 28, 170)),
+                                       (3, 0.2, 0.3, (255, 226, 120, 220))):
+        for _ in range(count):
+            blob = pygame.Surface((radius * 3, radius * 3), pygame.SRCALPHA)
+            offset = Vector2(rng.uniform(0, radius * spread), 0).rotate(rng.uniform(0, 360))
+            pygame.draw.circle(blob, color, Vector2(radius * 1.5) + offset, radius * size * rng.uniform(0.7, 1.2))
+            surface.blit(blob, (0, 0))
+    return surface
+
+
+def _flame(screen: pygame.Surface, pos: Vector2, size: float) -> None:
+    radius = max(3, int(size) // 3 * 3)  # steps of 3 keep the cache small
+    screen.blit(_glow(radius * 2), _glow(radius * 2).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
+    tongue = _tongue(radius, random.randrange(4))  # a new shape each frame makes it flicker
+    screen.blit(tongue, tongue.get_rect(center=pos))
+
+
+def _draw_rocket(screen: pygame.Surface, pos: Vector2, forward: Vector2) -> None:
+    side = Vector2(-forward.y, forward.x)
+    _flame(screen, pos - forward * 30, 12)
+    pygame.draw.line(screen, (58, 74, 44), pos - forward * 22, pos + forward * 6, 9)
+    pygame.draw.polygon(screen, (120, 140, 80), [pos + forward * 22, pos + forward * 4 + side * 8,
+                                                 pos + forward * 4 - side * 8])
+
+
+def _aim_line(screen: pygame.Surface, world: World, camera: Camera, muzzle: float) -> None:
+    """The sniper's laser: from the barrel to the first wall, straight through any zombie."""
+    player = world.player
+    forward = heading(player.angle)
+    start = player.pos + forward * (muzzle / ZOOM)
+    end = player.pos + forward * 1000
+    wall = world.wall_fraction(start, end)
+    if wall is not None:
+        end = start.lerp(end, wall)
+    a, b = camera.to_screen(start), camera.to_screen(end)
+    pygame.draw.line(screen, (150, 24, 18), a, b, 3)
+    pygame.draw.line(screen, (255, 92, 70), a, b, 1)
+    pygame.draw.circle(screen, (255, 110, 90), b, 4)
 
 
 def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:
@@ -143,11 +204,13 @@ def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:
         col = frame_index(player.walk_time, 12, 6)
 
     pos = camera.to_screen(player.pos)
+    if gun.spec.aim_line and not gun.reloading:
+        _aim_line(screen, world, camera, art["muzzle"][row])
     screen.blit(_shadow(27), _shadow(27).get_rect(center=pos))
     kick = heading(player.angle) * -(3 + min(5, gun.spec.recoil_push)) * ZOOM * (player.flash / config.FLASH_TIME)
     blit_turned(screen, "sprites/player.png", art["cell"], row, col, player.angle, pos + kick)
 
-    if player.flash <= 0:
+    if player.flash <= 0 or gun.spec.style == "flame":
         return
     muzzle = pos + kick + heading(player.angle) * art["muzzle"][row]
     screen.blit(_glow(135), _glow(135).get_rect(center=muzzle), special_flags=pygame.BLEND_ADD)

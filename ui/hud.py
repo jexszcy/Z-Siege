@@ -4,44 +4,83 @@ import pygame
 from pygame import Vector2
 
 import config
+from engine import asset_manager as assets
 from systems.world import World
 from ui.camera import HALF, Camera
-from ui.widgets import DIM, GOLD, GREEN, RED, WHITE, draw_bar, draw_stars, draw_text
+from ui.shop import GUN_ICONS
+from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, draw_bar,
+                        draw_stars, draw_text, plate)
+
+SEE_THROUGH = (*PANEL, 222)
+VITALS = pygame.Rect(16, 16, 292, 108)
+WAVE = pygame.Rect(config.WIDTH // 2 - 150, 12, 300, 70)
+GUN = pygame.Rect(config.WIDTH - 344, config.HEIGHT - 128, 328, 112)
+
+
+def _vitals(screen: pygame.Surface, world: World) -> None:
+    player = world.player
+    plate(screen, VITALS, SEE_THROUGH)
+    for y, label, value, limit, color in (
+        (34, "Health", player.hp, player.max_hp, BLOOD if player.hp > 35 else ALERT),
+        (58, "Armor", player.armor, config.ARMOR_POINTS, ARMOR),
+    ):
+        draw_text(screen, label, 21, (30, y), DIM, "midleft")
+        draw_bar(screen, (90, y - 6, 160, 12), value / limit, color)
+        draw_text(screen, f"{math.ceil(value)}", 22, (294, y), BONE, "midright")
+    draw_text(screen, f"${world.money}", 32, (30, 96), AMBER, "midleft", "title")
+
+
+def _wave(screen: pygame.Surface, world: World) -> None:
+    plate(screen, WAVE, SEE_THROUGH)
+    if world.in_wave:
+        title, note = f"WAVE {world.wave}", f"{world.remaining} zombies left"
+    else:
+        title = f"WAVE {world.wave + 1} IN {math.ceil(world.break_left)}s"
+        note = "Space: start now    B: shop"
+    draw_text(screen, title, 26, (WAVE.centerx, WAVE.y + 24), face="title")
+    draw_text(screen, note, 21, (WAVE.centerx, WAVE.y + 52), DIM)
+
+
+def _gun(screen: pygame.Surface, world: World) -> None:
+    player = world.player
+    gun = player.gun
+    plate(screen, GUN, SEE_THROUGH)
+    picture = assets.icon(GUN_ICONS[gun.spec.name], 136, 52)
+    screen.blit(picture, picture.get_rect(center=(GUN.x + 84, GUN.y + 42)))
+    draw_text(screen, gun.spec.name, 23, (GUN.x + 84, GUN.y + 80), BONE)
+    draw_stars(screen, GUN.x + 55, GUN.y + 98, gun.stars, 5)
+
+    low = gun.rounds <= gun.spec.mag // 4
+    reserve = "∞" if gun.reserve is None else str(gun.reserve)
+    spare = draw_text(screen, f"/ {reserve}", 28, (GUN.right - 16, GUN.y + 50), DIM, "midright")
+    draw_text(screen, str(gun.rounds), 56, (spare.left - 8, GUN.y + 42),
+              ALERT if gun.rounds == 0 else AMBER if low else BONE, "midright", "title")
+    if gun.reloading:
+        draw_text(screen, "Reloading", 20, (GUN.right - 16, GUN.y + 80), AMBER, "midright")
+        draw_bar(screen, (GUN.right - 136, GUN.y + 94, 120, 6), 1 - gun.reload_left / gun.reload_total, AMBER)
+    elif gun.rounds == 0 and gun.reserve == 0:
+        draw_text(screen, "Out of ammo: B to buy", 21, (GUN.right - 16, GUN.y + 90), ALERT, "midright")
+    elif low:
+        draw_text(screen, "Right click to reload", 19, (GUN.right - 16, GUN.y + 90), AMBER, "midright")
+
+
+def _slots(screen: pygame.Surface, world: World) -> None:
+    """Owned guns, numbered for the 1-5 keys."""
+    for i, gun in enumerate(world.player.guns):
+        rect = pygame.Rect(16 + i * 84, config.HEIGHT - 72, 78, 56)
+        current = i == world.player.index
+        plate(screen, rect, (*RAISED, 235) if current else SEE_THROUGH, AMBER if current else EDGE, 3 if current else 2, 8)
+        picture = assets.icon(GUN_ICONS[gun.spec.name], 62, 28)
+        screen.blit(picture, picture.get_rect(center=(rect.centerx, rect.y + 33)))
+        draw_text(screen, str(i + 1), 19, (rect.x + 9, rect.y + 12), AMBER if current else DIM, "midleft")
 
 
 def draw_hud(screen: pygame.Surface, world: World) -> None:
-    player = world.player
-    gun = player.gun
-    draw_bar(screen, (20, 20, 220, 18), player.hp / player.max_hp, GREEN if player.hp > 35 else RED)
-    draw_text(screen, f"{math.ceil(player.hp)}", 24, (130, 30))
-    if player.armor > 0:
-        draw_bar(screen, (20, 46, 220, 8), player.armor / config.ARMOR_POINTS, (90, 160, 230))
-    draw_text(screen, f"${world.money}", 44, (20, 62), GOLD, "topleft")
-
-    if world.in_wave:
-        draw_text(screen, f"Wave {world.wave}", 44, (config.WIDTH // 2, 24))
-        draw_text(screen, f"{world.remaining} zombies left", 26, (config.WIDTH // 2, 52), DIM)
-    else:
-        draw_text(screen, f"Wave {world.wave + 1} in {math.ceil(world.break_left)}", 44, (config.WIDTH // 2, 24))
-        draw_text(screen, "Space: start now    B: shop", 26, (config.WIDTH // 2, 52))
-
-    draw_text(screen, "B: shop    Esc: pause    M: mute", 24, (config.WIDTH - 20, 24), DIM, "midright")
-
-    corner = (config.WIDTH - 24, config.HEIGHT - 24)
-    reserve = "INF" if gun.reserve is None else str(gun.reserve)
-    draw_text(screen, f"{gun.rounds} / {reserve}", 60, corner, RED if gun.rounds == 0 else WHITE, "bottomright")
-    draw_text(screen, gun.spec.name, 30, (corner[0], corner[1] - 46), DIM, "bottomright")
-    draw_stars(screen, corner[0] - 320, corner[1] - 56, gun.stars)
-    if gun.reloading:
-        draw_bar(screen, (corner[0] - 150, corner[1] - 80, 150, 8), 1 - gun.reload_left / gun.reload_total, GOLD)
-    elif gun.rounds == 0:
-        hint = "No ammo: buy more (B)" if gun.reserve == 0 else "Right click to reload"
-        draw_text(screen, hint, 30, (corner[0], corner[1] - 76), RED, "bottomright")
-
-    for i, owned in enumerate(player.guns):
-        color = GOLD if i == player.index else DIM
-        draw_text(screen, owned.spec.name, 26, (20, config.HEIGHT - 20 - (len(player.guns) - 1 - i) * 24),
-                  color, "bottomleft")
+    _vitals(screen, world)
+    _wave(screen, world)
+    _gun(screen, world)
+    _slots(screen, world)
+    draw_text(screen, "B shop    Esc pause    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
 
 
 def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:
@@ -56,8 +95,8 @@ def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:
         forward = toward.normalize()
         side = Vector2(-forward.y, forward.x)
         points = [tip + forward * 18, tip - forward * 12 + side * 16, tip - forward * 12 - side * 16]
-        pygame.draw.polygon(screen, RED, points)
-        pygame.draw.polygon(screen, (0, 0, 0), points, 2)
+        pygame.draw.polygon(screen, BLOOD, points)
+        pygame.draw.polygon(screen, INK, points, 2)
 
 
 def draw_crosshair(screen: pygame.Surface, world: World, mouse: Vector2, camera: Camera) -> None:
@@ -67,6 +106,6 @@ def draw_crosshair(screen: pygame.Surface, world: World, mouse: Vector2, camera:
     gap = max(5.0, math.tan(math.radians(gun.spec.spread + gun.bloom)) * distance)
     for direction in (Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)):
         start, end = mouse + direction * gap, mouse + direction * (gap + 8)
-        pygame.draw.line(screen, (0, 0, 0), start, end, 4)
-        pygame.draw.line(screen, WHITE, start, end, 2)
-    pygame.draw.circle(screen, RED, mouse, 2)
+        pygame.draw.line(screen, INK, start, end, 4)
+        pygame.draw.line(screen, BONE, start, end, 2)
+    pygame.draw.circle(screen, ALERT, mouse, 2)

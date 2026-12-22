@@ -5,6 +5,7 @@ from pygame import Vector2
 
 import config
 from systems.world import World, heading
+from ui.widgets import EDGE
 
 SCALE = 4  # pixels per tile
 COLS, ROWS = config.MAP_SIZE
@@ -58,4 +59,4 @@ class MiniMap:
         arrow = [here + heading(angle) * 7, here + heading(angle + 2.5) * 5, here + heading(angle - 2.5) * 5]
         pygame.draw.polygon(screen, (80, 200, 255), arrow)
         pygame.draw.polygon(screen, (255, 255, 255), arrow, 1)
-        pygame.draw.rect(screen, (120, 126, 140), RECT.inflate(2, 2), 1)
+        pygame.draw.rect(screen, EDGE, RECT.inflate(4, 4), 2)

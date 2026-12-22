@@ -6,14 +6,13 @@ from engine.animation import Animation
 from engine.scene_manager import Scene
 from entities.zombie import KINDS
 from ui.game_scene import PlayScene
-from ui.widgets import DIM, GOLD, RED, WHITE, draw_text
+from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, draw_text, plate
 from ui.world_view import zombie_art
 from utils.resource_paths import resource
 
-BACKGROUND = (14, 14, 18)
 HELP = (
     "W A S D: move        Mouse: aim        Left click: fire        Right click: reload",
-    "Wheel: change gun        B: shop        Hold E: repair barricade        Space: start wave",
+    "Wheel or 1-8: change gun        B: shop        Hold E: repair barricade        Space: start wave",
 )
 CARD = (228, 128)
 
@@ -71,21 +70,24 @@ class TitleScene(Scene):
 
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(True)
-        screen.fill(BACKGROUND)
+        screen.fill(INK)
         middle = config.WIDTH // 2
-        draw_text(screen, config.TITLE.upper(), 130, (middle, 90), RED)
-        draw_text(screen, "Choose where to survive: click a place, or arrows and Enter", 30, (middle, 176), DIM)
+        draw_text(screen, config.TITLE.upper(), 112, (middle, 92), (222, 76, 60), face="title")
+        draw_text(screen, "Choose where to survive: click a place, or arrows and Enter", 28, (middle, 176), DIM)
+        mouse = pygame.mouse.get_pos()
         for i, (theme, thumb) in enumerate(zip(self.themes, self.thumbs)):
             rect = card(i)
             chosen = i == TitleScene.selected
+            edge = AMBER if chosen else BONE if rect.collidepoint(mouse) else EDGE
+            plate(screen, rect.inflate(12, 12).union(rect.move(0, 40)), PANEL, edge, 3 if chosen else 2)
             screen.blit(thumb, rect)
-            pygame.draw.rect(screen, GOLD if chosen else (70, 72, 80), rect.inflate(6, 6), 3, border_radius=4)
-            draw_text(screen, config.THEMES[theme], 30, (rect.centerx, rect.bottom + 22), WHITE if chosen else DIM)
+            draw_text(screen, config.THEMES[theme], 27, (rect.centerx, rect.bottom + 20), BONE if chosen else DIM)
         for i, (walker, kind) in enumerate(zip(self.walkers, KINDS.values())):
             x = middle + (i * 2 - 3) * 110
             big = pygame.transform.smoothscale_by(walker.frame, 0.8)
-            screen.blit(big, big.get_rect(center=(x, 465)))
-            draw_text(screen, kind.name.title(), 26, (x, 546), DIM)
+            screen.blit(big, big.get_rect(center=(x, 470)))
+            draw_text(screen, kind.name.title(), 24, (x, 552), DIM)
+        plate(screen, pygame.Rect(middle - 470, 582, 940, 88))
         for i, line in enumerate(HELP):
-            draw_text(screen, line, 28, (middle, 604 + i * 32), DIM)
-        draw_text(screen, "F11: fullscreen    M: mute", 24, (middle, config.HEIGHT - 24), DIM)
+            draw_text(screen, line, 25, (middle, 608 + i * 34), BONE)
+        draw_text(screen, "F11: fullscreen    M: mute", 20, (middle, config.HEIGHT - 22), DIM)

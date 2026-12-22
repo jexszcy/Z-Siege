@@ -19,10 +19,11 @@ from systems.world import Controls, World
 from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
 from ui.minimap import RECT, ZOMBIES, MiniMap
-from ui.shop import ammo_button, gun_button
+from ui import overlays
+from ui.shop import BUY_RECT, CLOSE_RECT, OFFERS, Offer, ShopView, quote
 
 DT = 1 / 60
-PISTOL, SMG, SHOTGUN, RIFLE, SNIPER = range(5)
+PISTOL, SMG, SHOTGUN, JACKHAMMER, RIFLE, SNIPER, FLAMER, RPG = range(8)
 
 
 def new_world(theme: str = "forest") -> World:
@@ -364,6 +365,126 @@ def test_supplies() -> None:
     assert player.max_hp == 200
 
 
+def test_shop_double_click() -> None:
+    world = new_world()
+    view = ShopView(world)
+    screen = pygame.display.get_surface()
+    smg, card = Offer("gun", SMG), Offer("gun", SMG).rect.center
+
+    view.click(card, 1000)
+    view.click(card, 1000)
+    assert not world.player.owned("SMG") and quote(world, smg).blocked == "Need $600 more"
+    assert world.events[-1] == "deny", "a refusal is heard"
+    view.draw(screen, (0, 0), 1100)
+
+    world.money = 10_000
+    view.click(card, 5000)
+    view.click(card, 5500)
+    assert not world.player.owned("SMG"), "too slow to be a double click"
+    view.click(card, 5700)
+    assert world.player.owned("SMG") and world.money == 9400
+    view.click(card, 5800)
+    assert world.money == 9400 and world.player.owned("SMG").stars == 1, "a triple click buys once"
+    view.click(card, 9000)
+    view.click(card, 9100)
+    assert world.player.owned("SMG").stars == 2, "double click again upgrades"
+
+    money = world.money
+    view.click(BUY_RECT.center, 9500)
+    assert world.player.owned("SMG").stars == 3 and world.money < money, "the button buys in one click"
+    assert not view.click(CLOSE_RECT.center, 9600)
+
+    # Cards never overlap, and the keyboard reaches every one of them.
+    for i, a in enumerate(OFFERS):
+        assert all(not a.rect.colliderect(b.rect) for b in OFFERS[i + 1:]), a
+    seen, frontier = {view.selected}, [view.selected]
+    while frontier:
+        here = frontier.pop()
+        for key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_DOWN):
+            view.selected = here
+            view.key(key, 0)
+            if view.selected not in seen:
+                seen.add(view.selected)
+                frontier.append(view.selected)
+    assert seen == set(OFFERS), set(OFFERS) - seen
+
+    world.money = 100_000
+    for offer in OFFERS:  # every card can be bought and drawn
+        view.selected = offer
+        view.buy(offer, 20_000)
+        view.draw(screen, offer.rect.center, 20_100)
+
+
+def arm(world: World, index: int) -> Gun:
+    world.money = 100_000
+    assert world.buy_gun(index)
+    return world.player.gun
+
+
+def line_up(world: World, gaps: tuple, name: str = "walker") -> list:
+    """Zombies standing still in a row to the player's right, in open ground."""
+    zombies = [world.spawn(name, world.player.pos) for _ in gaps]
+    for zombie, gap in zip(zombies, gaps):
+        zombie.pos = world.player.pos + Vector2(gap, 0)
+    return zombies
+
+
+def shoot(world: World, seconds: float, held: bool = False) -> None:
+    """Fire east with the zombies frozen, so only the gun is under test."""
+    aim = world.player.pos + Vector2(500, 0)
+    world.update(DT, Controls(aim=aim, fire_pressed=True, fire_held=held))
+    for _ in range(round(seconds / DT)):
+        for zombie in world.zombies:
+            zombie.cooldown = 99
+        world._update_player(DT, Controls(aim=aim, fire_held=held))
+        world._update_bullets(DT)
+        for zombie in list(world.zombies):
+            if zombie.burn > 0:
+                zombie.burn -= DT
+                world.damage_zombie(zombie, zombie.burn_dps * DT)
+        world.zombies = [z for z in world.zombies if not z.dead]
+
+
+def test_heavy_weapons() -> None:
+    world = new_world()
+    gun = arm(world, JACKHAMMER)
+    shoot(world, 1.0, held=True)
+    assert gun.rounds <= gun.spec.mag - 4, "an automatic shotgun keeps firing"
+
+    world = new_world()
+    gun = arm(world, SNIPER)
+    assert gun.spec.aim_line
+    row = line_up(world, (60, 100, 140, 180, 220, 260, 300))
+    shoot(world, 0.5)
+    assert all(z.dead for z in row), "the sniper round goes through everyone in line"
+
+    world = new_world()
+    gun = arm(world, FLAMER)
+    near, far = line_up(world, (90, 130), "brute")
+    out_of_reach, = line_up(world, (420,), "brute")
+    shoot(world, 0.6, held=True)
+    assert near.burn > 0 and far.burn > 0 and near.hp < near.max_hp and far.hp < far.max_hp
+    assert out_of_reach.hp == out_of_reach.max_hp and not world.casings
+    hp = near.hp
+    shoot_nothing = Controls()
+    world.update(0.05, shoot_nothing)
+    assert near.hp < hp, "they keep burning after the flame stops"
+
+    world = new_world()
+    gun = arm(world, RPG)
+    assert gun.rounds == 1
+    crowd = line_up(world, (200, 215, 230))
+    bystander, = line_up(world, (200,))
+    bystander.pos += Vector2(0, 80)
+    health = world.player.hp
+    shoot(world, 1.0)
+    assert all(z.dead for z in crowd) and bystander.hp < bystander.max_hp, "one rocket hits the group"
+    assert world.player.hp == health
+    assert gun.rounds + gun.reserve == gun.spec.reserve, "nothing lost but the one rocket"
+    run(world, 3.0)
+    assert gun.rounds == 1, "reloads itself, and never holds two"
+
+
 def test_scene_input() -> None:
     def send(scene, kind, **data) -> None:
         scene.handle(pygame.event.Event(kind, **data))
@@ -387,14 +508,17 @@ def test_scene_input() -> None:
     scene.world.money = 5000
     send(scene, pygame.KEYDOWN, key=pygame.K_b)
     assert scene.shop_open
-    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=gun_button(SMG).center)
-    assert scene.world.player.owned("SMG") and gun.rounds == 14, "shop click buys, never fires"
-    scene.world.player.gun.reserve = 0
-    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=ammo_button(SMG).center)
-    assert scene.world.player.gun.reserve == WEAPONS[SMG].reserve
+    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=Offer("gun", SMG).rect.center)
+    assert not scene.world.player.owned("SMG"), "one click only selects"
+    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=Offer("gun", SMG).rect.center)
+    assert scene.world.player.owned("SMG") and gun.rounds == 14, "double click buys, never fires"
     scene.draw(pygame.display.get_surface())
     send(scene, pygame.KEYDOWN, key=pygame.K_b)
     assert not scene.shop_open
+    send(scene, pygame.KEYDOWN, key=pygame.K_1)
+    assert scene.world.player.gun.spec.name == "Pistol", "number keys pick a gun"
+    send(scene, pygame.KEYDOWN, key=pygame.K_2)
+    assert scene.world.player.gun.spec.name == "SMG"
 
     send(scene, pygame.MOUSEWHEEL, y=-1)
     assert scene.world.player.gun.spec.name == "Pistol", "wheel changes gun"
@@ -408,6 +532,13 @@ def test_scene_input() -> None:
     assert scene.paused
     scene.draw(pygame.display.get_surface())
     send(scene, pygame.KEYDOWN, key=pygame.K_q)
+    assert scene.next is None and scene.quit_armed, "one press never ends a run"
+    scene.draw(pygame.display.get_surface())
+    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=overlays.RESUME.center)
+    assert not scene.paused and not scene.quit_armed
+    send(scene, pygame.KEYDOWN, key=pygame.K_ESCAPE)
+    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=overlays.QUIT.center)
+    send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=overlays.QUIT.center)
     assert isinstance(scene.next, TitleScene)
 
     scene.world.player.hurt(1e6)

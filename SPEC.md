@@ -31,17 +31,21 @@ into game assets. Maps are generated at run time by `maps/generator.py`, audio f
   Walker; runner (wave 3, fast, low damage); brute (wave 5, very slow, tanky, huge damage);
   bloater (wave 7, explodes on death).
 - Money per kill depends on zombie type and wave.
-- Shop (B, pauses the game) sells SMG, shotgun, assault rifle, sniper rifle, ammo packs (no
-  limit), gun upgrades from 1 to 5 stars (each star adds 25% damage), med kit, full med kit,
-  armor vest, and upgrades for speed, max health, reload speed and repair speed.
-  Pistol ammo is unlimited.
+- Guns: pistol, SMG, shotgun, Jackhammer (automatic shotgun), assault rifle, sniper rifle,
+  flamethrower, RPG. The sniper shows a laser guide and its round goes through every zombie in line.
+  Flames pass through a crowd and keep it burning for 2 s. A rocket explodes on what it hits; the
+  blast spares the player and the barricades.
+- Shop (B, pauses the game): a picture card for every gun, ammo pack, supply and upgrade, with a
+  detail panel on the right. Click selects, double-click buys (the panel button buys in one click);
+  arrows and Enter do the same. Ammo packs have no limit, gun upgrades go from 1 to 5 stars (each
+  adds 25% damage). Refused purchases say why. Pistol ammo is unlimited.
 - An empty gun reloads by itself when there is ammo for it.
 - Health returns after 5 s without damage.
 
 ## Controls
 
-WASD move, mouse aim, left click fire, right click reload, wheel change gun, B shop,
-hold E repair, Space start next wave, Esc pause, F11 fullscreen, M mute.
+WASD move, mouse aim, left click fire, right click reload, wheel or 1-8 change gun, B shop,
+hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
 
 ## Technical
 
@@ -49,6 +53,8 @@ hold E repair, Space start next wave, Esc pause, F11 fullscreen, M mute.
 - Hand-painted style, sprite sheet animation. AI-generated pictures: check Google's Flow terms
   before selling the game.
 - World units are 48 px tiles; art is built at `ZOOM` times that (rebuild art after changing it).
+- One look for every screen (`ui/widgets.py`): dark chamfered plates, bone text, amber prices.
+  Fonts: Black Ops One and Barlow Condensed (SIL Open Font License, in `assets/fonts/`).
 - Low-end target: dual-core, 4 GB RAM, integrated graphics, Windows 10.
 - Layout: `systems/` and `entities/` are the simulation (no drawing), `ui/` draws and reads input.
 - Tuning: `config.py`, `systems/weapons.py`, `entities/zombie.py`.

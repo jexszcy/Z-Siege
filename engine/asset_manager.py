@@ -30,9 +30,20 @@ def rotated(name: str, size: int, row: int, col: int, degrees: int) -> pygame.Su
     return pygame.transform.rotate(sheet(name, size)[row][col], -degrees)
 
 
+FACES = {"body": "BarlowCondensed-SemiBold.ttf", "title": "BlackOpsOne-Regular.ttf"}
+
+
 @cache
-def font(size: int) -> pygame.font.Font:
-    return pygame.font.Font(None, size)
+def font(size: int, face: str = "body") -> pygame.font.Font:
+    return pygame.font.Font(resource("fonts", FACES[face]), size)
+
+
+@cache
+def icon(name: str, width: int, height: int) -> pygame.Surface:
+    """A shop picture scaled to fit inside width x height."""
+    full = image(f"icons/{name}.png")
+    scale = min(width / full.get_width(), height / full.get_height())
+    return pygame.transform.smoothscale_by(full, scale)
 
 
 @cache

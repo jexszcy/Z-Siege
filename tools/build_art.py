@@ -4,7 +4,7 @@ Sprite sheets were generated on flat magenta. Pictures per theme:
     bg_<theme>.jpg       top-down ground
     zombies_<theme>.jpg  4 rows (walker, runner, brute, bloater) x 4 walk frames, facing right
     objects_<theme>.jpg  wall block, prop 1, prop 2, prop 3 (left to right)
-plus player.jpg (five gun poses) and planks.jpg.
+plus player.jpg and player_new.jpg (gun poses), icons_*.jpg (shop pictures) and planks.jpg.
 """
 
 import json
@@ -27,7 +27,15 @@ KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}  # longest sid
 # wall art: (part of the block that makes one tile, brightness). Smaller part = bigger detail.
 WALL_STYLE = {"forest": (0.34, 0.85), "highway": (1.0, 0.8), "hospital": (0.29, 0.66),
               "graveyard": (1.0, 1.15), "warehouse": (0.6, 0.9)}
-GUNS = ("pistol", "smg", "shotgun", "rifle", "sniper")
+GUNS = ("pistol", "smg", "shotgun", "jackhammer", "rifle", "sniper", "flamethrower", "rpg")
+# The holding poses came in two pictures: file -> guns in it, left to right and top to bottom.
+POSE_SHEETS = {
+    "player": ("pistol", "smg", "shotgun", "rifle", "sniper"),
+    "player_new": ("jackhammer", "flamethrower", "rpg"),
+}
+# Middle of the torso in source px, for poses where something sticks out behind the man
+# (fuel tank, rocket tube) and "so far from the left edge" would land in the wrong place.
+TORSO = {"jackhammer": (156, 346), "flamethrower": (626, 346), "rpg": (1078, 346)}
 PLAYER_SCALE = 0.31
 PLAYER_BACK = 95  # source px from the character's back to the middle of the torso
 
@@ -117,12 +125,26 @@ def strip(rows: list[list[Image.Image]]) -> Image.Image:
 
 
 def build_player() -> None:
-    art = keyed(RAW / "player.jpg")
-    unit = art.width / 1344
+    crops, body, corners = {}, {}, {}
+    for sheet, names in POSE_SHEETS.items():
+        art = keyed(RAW / f"{sheet}.jpg")
+        for name, box in zip(names, blobs(art, len(names))):
+            crops[name], corners[name] = art.crop(box), box[:2]
+        heights = sorted(crops[n].height for n in names)
+        body[sheet] = heights[len(heights) // 2]
+    unit = Image.open(RAW / "player.jpg").width / 1344
     poses, muzzles = [], []
-    for box in blobs(art, len(GUNS)):
-        sprite = shrink(art.crop(box), PLAYER_SCALE * ZOOM / unit)
-        anchor = (PLAYER_BACK * PLAYER_SCALE * ZOOM + 2, sprite.height / 2)
+    for name in GUNS:
+        sheet = next(k for k, names in POSE_SHEETS.items() if name in names)
+        # Match the second picture's man to the first one's shoulder width.
+        scale = PLAYER_SCALE * ZOOM / unit * body["player"] / body[sheet]
+        if name in TORSO:
+            scale *= 1.08  # by eye: hose and stock inflate that sheet's heights
+        sprite = shrink(crops[name], scale)
+        if name in TORSO:
+            anchor = tuple((TORSO[name][i] - corners[name][i]) * scale + 2 for i in (0, 1))
+        else:
+            anchor = (PLAYER_BACK * PLAYER_SCALE * ZOOM + 2, sprite.height / 2)
         poses.append((sprite, anchor))
         muzzles.append(round(sprite.width - anchor[0] - 2))
     cell = 2 * max(muzzles) + 24
@@ -198,6 +220,30 @@ def build_planks() -> None:
         outlined(plank).save(ASSETS / "sprites" / f"plank_{number}.png")
 
 
+ICON_SHEETS = {
+    "icons_guns": GUNS,
+    "icons_items": ("medkit", "fullkit", "armor", "speed", "health", "reload", "repair", "ammo"),
+}
+
+
+ICON_COLUMNS = {"icons_guns": 2, "icons_items": 4}
+
+
+def build_icons() -> None:
+    folder = ASSETS / "icons"
+    folder.mkdir(parents=True, exist_ok=True)
+    for sheet, names in ICON_SHEETS.items():
+        art = keyed(RAW / f"{sheet}.jpg")
+        # The sheet is a known grid, so order by rows of that width rather than guessing.
+        boxes = sorted(blobs(art, len(names)), key=lambda b: b[1] + b[3])
+        columns = ICON_COLUMNS[sheet]
+        ordered = [box for i in range(0, len(boxes), columns) for box in sorted(boxes[i:i + columns])]
+        for name, box in zip(names, ordered):
+            picture = art.crop(box)
+            picture.thumbnail((360, 240), Image.Resampling.LANCZOS)
+            picture.save(folder / f"{name}.png")
+
+
 def build_background(theme: str) -> None:
     art = Image.open(RAW / f"bg_{theme}.jpg").convert("RGB")
     target = (round(1296 * ZOOM), round(720 * ZOOM))
@@ -213,6 +259,7 @@ def main() -> None:
         (ASSETS / folder).mkdir(parents=True, exist_ok=True)
     build_player()
     build_planks()
+    build_icons()
     cells = {}
     for theme in THEMES:
         build_background(theme)

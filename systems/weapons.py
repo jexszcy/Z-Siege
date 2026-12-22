@@ -31,6 +31,12 @@ class WeaponSpec:
     reserve: int | None  # None = unlimited
     ammo_price: int  # refill the reserve
     per_shell: bool = False
+    chamber: bool = True  # can hold one more than a magazine
+    reach: float = 1500.0  # px a projectile flies before it is gone
+    style: str = "bullet"  # "bullet", "flame" or "rocket"
+    burn: float = 0.0  # damage per second to anything set alight
+    blast: float = 0.0  # explosion radius
+    aim_line: bool = False
 
 
 WEAPONS = (
@@ -40,10 +46,18 @@ WEAPONS = (
                2.0, 1.3, 11, 16, 2.5, 260, 0, 4, 0.6, 180, 150),
     WeaponSpec("Shotgun", 1100, False, 0.75, 6, 0.5, 0.9, 28, 8, 1200,
                7.0, 2.0, 4, 8, 2.0, 180, 0, 5, 5.0, 36, 200, True),
+    WeaponSpec("Jackhammer", 2000, True, 0.28, 12, 2.8, 3.4, 22, 7, 1200,
+               8.0, 1.2, 5, 8, 2.0, 170, 0, 4, 3.5, 60, 300),
     WeaponSpec("Assault rifle", 2400, True, 0.1, 30, 2.3, 2.9, 40, 1, 2000,
                0.8, 1.8, 10, 13, 5.0, 520, 1, 9, 1.5, 150, 350),
     WeaponSpec("Sniper rifle", 3200, False, 1.4, 5, 3.0, 3.6, 260, 1, 2600,
-               0.1, 6.0, 8, 6, 9.0, 1400, 4, 22, 6.0, 30, 400),
+               0.1, 6.0, 8, 6, 9.0, 1400, 99, 22, 6.0, 30, 400, aim_line=True),
+    WeaponSpec("Flamethrower", 3800, True, 0.05, 100, 3.0, 3.5, 7, 1, 430,
+               9.0, 0.0, 0, 1, 2.0, 150, 99, 0, 0.0, 200, 250,
+               chamber=False, reach=240, style="flame", burn=30),
+    WeaponSpec("RPG", 4500, False, 1.0, 1, 2.6, 2.6, 420, 1, 700,
+               0.5, 0.0, 0, 1, 2.0, 5000, 0, 0, 9.0, 8, 450,
+               chamber=False, reach=900, style="rocket", blast=130),
 )
 
 
@@ -73,7 +87,7 @@ class Gun:
         return self.reload_left > 0
 
     def _capacity(self) -> int:
-        return self.spec.mag + (1 if self.rounds else 0)
+        return self.spec.mag + (1 if self.rounds and self.spec.chamber else 0)
 
     def start_reload(self) -> bool:
         if self.reloading or self.reserve == 0 or self.rounds >= self._capacity():

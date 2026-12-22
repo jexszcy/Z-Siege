@@ -41,3 +41,5 @@ class Zombie:
         self.attacking = False
         self.cooldown = kind.interval / 2  # wind-up before the first hit
         self.dead = False
+        self.burn = 0.0  # seconds still on fire
+        self.burn_dps = 0.0

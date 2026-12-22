@@ -249,7 +249,8 @@ class World:
                 self.events.append("dry")
             return
         self.bullets += [Bullet(player.pos, player.angle + offset, gun.spec, gun.damage_scale) for offset in offsets]
-        self.casings.append(Casing(player.pos + heading(player.angle) * 18, player.angle))
+        if gun.spec.style == "bullet":
+            self.casings.append(Casing(player.pos + heading(player.angle) * 18, player.angle))
         self.move(player.pos, heading(player.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS, player=True)
         player.flash = config.FLASH_TIME
         self.events.append(gun.spec.name)
@@ -261,7 +262,7 @@ class World:
         ]
         return min(damaged, key=lambda b: b.distance_to(self.player.pos), default=None)
 
-    def _wall_fraction(self, start: Vector2, end: Vector2) -> float | None:
+    def wall_fraction(self, start: Vector2, end: Vector2) -> float | None:
         """Where along the segment a wall is first met. Bullets pass between the planks."""
         steps = int(start.distance_to(end) // 6) + 1
         for i in range(steps + 1):
@@ -275,32 +276,61 @@ class World:
         width, height = self.map.cols * self.map.tile, self.map.rows * self.map.tile
         for bullet in self.bullets:
             end = bullet.pos + bullet.velocity * dt
-            wall = self._wall_fraction(bullet.pos, end)
+            wall = self.wall_fraction(bullet.pos, end)
             hits = []
             for zombie in self.zombies:
                 t = segment_hit(bullet.pos, end, zombie.pos, zombie.kind.radius)
                 if t is not None and id(zombie) not in bullet.hit and (wall is None or t <= wall):
                     hits.append((t, id(zombie), zombie))
             stopped = False
-            for _, key, zombie in sorted(hits):
+            impact = None  # where a rocket goes off
+            for t, key, zombie in sorted(hits, key=lambda h: h[:2]):
                 if zombie.dead:
                     continue
+                if bullet.spec.blast:
+                    impact, stopped = bullet.pos.lerp(end, t), True
+                    break
                 bullet.hit.add(key)
                 self._hit(zombie, bullet)
                 if bullet.pierce == 0:
                     stopped = True
                     break
                 bullet.pierce -= 1
-            if wall is not None and not stopped:
-                self.effects.append(Effect("spark", bullet.pos.lerp(end, wall), 0.15))
             bullet.travelled += bullet.pos.distance_to(end)
+            done = bullet.travelled >= bullet.spec.reach or not (0 <= end.x <= width and 0 <= end.y <= height)
+            if wall is not None and not stopped:
+                stopped = True
+                where = bullet.pos.lerp(end, wall)
+                if bullet.spec.blast:
+                    impact = where
+                elif bullet.spec.style == "bullet":
+                    self.effects.append(Effect("spark", where, 0.15))
+            if bullet.spec.blast and done and not stopped:
+                impact = Vector2(end)
+            if impact is not None:
+                self.blast(impact, bullet.spec.blast, bullet.damage)
             bullet.pos = end
-            if not stopped and wall is None and bullet.travelled < 1500 and 0 <= end.x <= width and 0 <= end.y <= height:
+            if not stopped and not done:
                 alive.append(bullet)
         self.bullets = alive
         self.zombies = [z for z in self.zombies if not z.dead]
 
+    def blast(self, pos: Vector2, radius: float, damage: float) -> None:
+        """A rocket: full damage at the centre, half at the rim. It spares the player and the planks."""
+        # ponytail: the blast goes through walls; add a line-of-sight test if that gets abused.
+        self.effects.append(Effect("blast", pos, 0.4, data="fire"))
+        self.events.append("explode")
+        for zombie in self.zombies:
+            gap = max(0.0, zombie.pos.distance_to(pos) - zombie.kind.radius)
+            if not zombie.dead and gap <= radius:
+                self.damage_zombie(zombie, damage * (1 - 0.5 * gap / radius))
+
     def _hit(self, zombie: Zombie, bullet: Bullet) -> None:
+        if bullet.spec.style == "flame":
+            zombie.burn = 2.0
+            zombie.burn_dps = max(zombie.burn_dps, bullet.spec.burn * bullet.scale)
+            self.damage_zombie(zombie, bullet.damage)
+            return
         direction = bullet.velocity.normalize()
         self.move(zombie.pos, direction * bullet.spec.knockback * zombie.kind.knockback_taken, zombie.kind.radius)
         self.effects.append(Effect("blood", zombie.pos, 0.25, math.atan2(direction.y, direction.x)))
@@ -363,7 +393,11 @@ class World:
                 self._field, self._search = field, None
 
         for zombie in self.zombies:
-            self._think(zombie, dt)
+            if zombie.burn > 0:
+                zombie.burn -= dt
+                self.damage_zombie(zombie, zombie.burn_dps * dt)
+            if not zombie.dead:
+                self._think(zombie, dt)
         self._separate()
         self.zombies = [z for z in self.zombies if not z.dead]
 

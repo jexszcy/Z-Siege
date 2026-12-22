@@ -9,11 +9,12 @@ from engine import audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
 from systems.world import Controls, World
-from ui import shop
+from ui import overlays
 from ui.camera import Camera
 from ui.hud import draw_alarms, draw_crosshair, draw_hud
 from ui.minimap import MiniMap
-from ui.widgets import GOLD, RED, draw_text, shade
+from ui.shop import ShopView
+from ui.widgets import shade
 from ui.world_view import draw_prompt, draw_world, preload
 
 SHAKE = {"Pistol": 3.0, "SMG": 2.0, "Shotgun": 7.0, "Sniper rifle": 8.0, "Assault rifle": 3.0, "explode": 8.0, "hurt": 4.0}
@@ -29,6 +30,8 @@ class PlayScene(Scene):
         self.fire_pressed = False
         self.fire_held = False
         self.shop_open = False
+        self.shop = ShopView(self.world)
+        self.quit_armed = False
         self.paused = False
         self.shake = 0.0
 
@@ -50,10 +53,22 @@ class PlayScene(Scene):
     def _playing(self) -> bool:
         return not (self.paused or self.shop_open or self.world.over)
 
+    def _resume(self) -> None:
+        self.paused = self.quit_armed = False
+
+    def _quit(self) -> None:
+        """Two presses, so a run is never lost by accident."""
+        if self.quit_armed:
+            self.next = self.back()
+        self.quit_armed = True
+
+    def _restart(self) -> None:
+        self.next = PlayScene(self.back, self.theme)
+
     def _key(self, key: int) -> None:
         if self.world.over:
             if key == pygame.K_RETURN:
-                self.next = PlayScene(self.back, self.theme)
+                self._restart()
             elif key == pygame.K_ESCAPE:
                 self.next = self.back()
         elif key == pygame.K_b and not self.paused:
@@ -62,24 +77,40 @@ class PlayScene(Scene):
         elif key == pygame.K_ESCAPE:
             if self.shop_open:
                 self.shop_open = False
+            elif self.paused:
+                self._resume()
             else:
-                self.paused = not self.paused
-                self.fire_held = False
-        elif key == pygame.K_q and self.paused:
-            self.next = self.back()
-        elif key == pygame.K_SPACE and self._playing:
+                self.paused, self.fire_held = True, False
+        elif self.shop_open:
+            self.shop.key(key, pygame.time.get_ticks())
+        elif self.paused:
+            if key == pygame.K_q:
+                self._quit()
+        elif key == pygame.K_SPACE:
             self.world.skip_break()
+        elif 0 <= key - pygame.K_1 < len(self.world.player.guns):
+            self.world.switch(key - pygame.K_1 - self.world.player.index)
 
     def _click(self, event: pygame.event.Event) -> None:
         self.mouse.update(event.pos)
-        if self.shop_open:
-            if event.button == 1:
-                shop.click(self.world, event.pos)
-        elif self._playing:
-            if event.button == 1:
-                self.fire_pressed = self.fire_held = True
-            elif event.button == 3:
-                self.world.reload()
+        left = event.button == 1
+        if self.world.over:
+            if left and overlays.AGAIN.collidepoint(event.pos):
+                self._restart()
+            elif left and overlays.TITLE.collidepoint(event.pos):
+                self.next = self.back()
+        elif self.shop_open:
+            if left:
+                self.shop_open = self.shop.click(event.pos, pygame.time.get_ticks())
+        elif self.paused:
+            if left and overlays.RESUME.collidepoint(event.pos):
+                self._resume()
+            elif left and overlays.QUIT.collidepoint(event.pos):
+                self._quit()
+        elif left:
+            self.fire_pressed = self.fire_held = True
+        elif event.button == 3:
+            self.world.reload()
 
     def update(self, dt: float) -> None:
         if self._playing:
@@ -105,22 +136,17 @@ class PlayScene(Scene):
         draw_world(screen, self.world, camera)
         if self.world.player.since_hurt < 0.3:
             shade(screen, int(90 * (1 - self.world.player.since_hurt / 0.3)), (160, 0, 0))
-        draw_prompt(screen, self.world, camera)
-        draw_alarms(screen, self.world, camera)
-        draw_hud(screen, self.world)
-        self.minimap.draw(screen, self.world)
+        if not self.shop_open:  # the shop has its own header; the HUD would show through it
+            draw_prompt(screen, self.world, camera)
+            draw_alarms(screen, self.world, camera)
+            draw_hud(screen, self.world)
+            self.minimap.draw(screen, self.world)
 
-        middle = config.WIDTH // 2
         if self.world.over:
-            shade(screen, 170)
-            draw_text(screen, "YOU DIED", 130, (middle, 260), RED)
-            draw_text(screen, f"Wave {self.world.wave}    {self.world.kills} kills", 48, (middle, 370), GOLD)
-            draw_text(screen, "Enter: play again    Esc: title", 36, (middle, 450))
+            overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme])
         elif self.shop_open:
-            shop.draw_shop(screen, self.world)
+            self.shop.draw(screen, self.mouse, pygame.time.get_ticks())
         elif self.paused:
-            shade(screen, 150)
-            draw_text(screen, "PAUSED", 100, (middle, 300))
-            draw_text(screen, "Esc: resume    Q: quit to title", 36, (middle, 400))
+            overlays.draw_pause(screen, self.mouse, self.quit_armed)
         else:
             draw_crosshair(screen, self.world, self.mouse, camera)
