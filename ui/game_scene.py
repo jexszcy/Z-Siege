@@ -1,50 +1,122 @@
+import random
 from collections.abc import Callable
 
 import pygame
+from pygame import Vector2
 
 import config
+from engine import audio
 from engine.scene_manager import Scene
-from maps.map_loader import Cell, GameMap
-from ui.widgets import draw_text
+from maps.map_loader import GameMap
+from systems.world import Controls, World
+from ui import shop
+from ui.hud import draw_crosshair, draw_hud
+from ui.widgets import GOLD, RED, draw_text, shade
+from ui.world_view import draw_world
 
-SIDEBAR = (30, 36, 44)
+SHAKE = {"Shotgun": 5.0, "Sniper rifle": 6.0, "Assault rifle": 2.0, "explode": 8.0, "hurt": 4.0}
 
 
 class PlayScene(Scene):
     def __init__(self, back: Callable[[], Scene]) -> None:
         self.back = back
-        self.map = GameMap("level1.tmx")
-        self.hover: Cell | None = None
-        self.show_path = False
-        size = (self.map.tile, self.map.tile)
-        self.cursors = {}
-        for allowed, color in ((True, (120, 255, 120)), (False, (255, 90, 90))):
-            cursor = pygame.Surface(size, pygame.SRCALPHA)
-            cursor.fill((*color, 70))
-            pygame.draw.rect(cursor, color, cursor.get_rect(), 3)
-            self.cursors[allowed] = cursor
+        self.world = World(GameMap(config.MAP_NAME))
+        # Centre the map in the window.
+        self.offset = Vector2((config.WIDTH - self.world.map.background.get_width()) // 2,
+                              (config.HEIGHT - self.world.map.background.get_height()) // 2)
+        self.mouse = Vector2(pygame.mouse.get_pos())
+        self.fire_pressed = False
+        self.fire_held = False
+        self.shop_open = False
+        self.paused = False
+        self.shake = 0.0
 
     def handle(self, event: pygame.event.Event) -> None:
         if event.type == pygame.MOUSEMOTION:
-            self.hover = self.map.cell_at(event.pos)
+            self.mouse.update(event.pos)
         elif event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
+            self._key(event.key)
+        elif event.type == pygame.MOUSEBUTTONDOWN:
+            self._click(event)
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.fire_held = False
+        elif event.type == pygame.MOUSEWHEEL and self._playing and event.y:
+            self.world.switch(-1 if event.y > 0 else 1)
+        elif event.type == pygame.WINDOWFOCUSLOST and self._playing:
+            self.paused, self.fire_held = True, False
+
+    @property
+    def _playing(self) -> bool:
+        return not (self.paused or self.shop_open or self.world.over)
+
+    def _key(self, key: int) -> None:
+        if self.world.over:
+            if key == pygame.K_RETURN:
+                self.next = PlayScene(self.back)
+            elif key == pygame.K_ESCAPE:
                 self.next = self.back()
-            elif event.key == pygame.K_d:
-                self.show_path = not self.show_path
+        elif key == pygame.K_b and not self.paused:
+            self.shop_open = not self.shop_open
+            self.fire_held = False
+        elif key == pygame.K_ESCAPE:
+            if self.shop_open:
+                self.shop_open = False
+            else:
+                self.paused = not self.paused
+                self.fire_held = False
+        elif key == pygame.K_q and self.paused:
+            self.next = self.back()
+        elif key == pygame.K_SPACE and self._playing:
+            self.world.skip_break()
+
+    def _click(self, event: pygame.event.Event) -> None:
+        self.mouse.update(event.pos)
+        if self.shop_open:
+            if event.button == 1:
+                shop.click(self.world, event.pos)
+        elif self._playing:
+            if event.button == 1:
+                self.fire_pressed = self.fire_held = True
+            elif event.button == 3:
+                self.world.reload()
+
+    def update(self, dt: float) -> None:
+        if self._playing:
+            keys = pygame.key.get_pressed()
+            self.world.update(dt, Controls(
+                move=Vector2(keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w]),
+                aim=self.mouse - self.offset,
+                fire_pressed=self.fire_pressed,
+                fire_held=self.fire_held,
+                repair=keys[pygame.K_e],
+            ))
+            self.shake *= max(0.0, 1 - 12 * dt)
+        self.fire_pressed = False
+        for name in set(self.world.events):
+            audio.play(name)
+            self.shake = max(self.shake, SHAKE.get(name, 0.0))
+        self.world.events.clear()
 
     def draw(self, screen: pygame.Surface) -> None:
-        screen.fill(SIDEBAR)
-        screen.blit(self.map.background, (0, 0))
-        if self.show_path:
-            pygame.draw.lines(screen, (255, 230, 80), False, self.map.waypoints, 3)
-        if self.hover:
-            x, y = self.hover
-            screen.blit(self.cursors[self.hover in self.map.buildable], (x * self.map.tile, y * self.map.tile))
-        # Sidebar is drawn last so enemies leaving the map pass under it.
-        left = self.map.background.get_width()
-        screen.fill(SIDEBAR, (left, 0, config.WIDTH - left, config.HEIGHT))
-        middle = (left + config.WIDTH) // 2
-        draw_text(screen, "Towers: Phase 3", 30, (middle, 40))
-        draw_text(screen, "D: show path", 26, (middle, config.HEIGHT - 70))
-        draw_text(screen, "Esc: back", 26, (middle, config.HEIGHT - 40))
+        pygame.mouse.set_visible(not self._playing)
+        jitter = Vector2(random.uniform(-1, 1), random.uniform(-1, 1)) * self.shake
+        screen.fill((0, 0, 0))
+        draw_world(screen, self.world, self.offset + jitter)
+        if self.world.player.since_hurt < 0.3:
+            shade(screen, int(90 * (1 - self.world.player.since_hurt / 0.3)), (160, 0, 0))
+        draw_hud(screen, self.world)
+
+        middle = config.WIDTH // 2
+        if self.world.over:
+            shade(screen, 170)
+            draw_text(screen, "YOU DIED", 130, (middle, 260), RED)
+            draw_text(screen, f"Wave {self.world.wave}    {self.world.kills} kills", 48, (middle, 370), GOLD)
+            draw_text(screen, "Enter: play again    Esc: title", 36, (middle, 450))
+        elif self.shop_open:
+            shop.draw_shop(screen, self.world)
+        elif self.paused:
+            shade(screen, 150)
+            draw_text(screen, "PAUSED", 100, (middle, 300))
+            draw_text(screen, "Esc: resume    Q: quit to title", 36, (middle, 400))
+        else:
+            draw_crosshair(screen, self.world, self.mouse, self.offset)

@@ -1,6 +1,6 @@
-"""Generate the starter tileset and map. Run: python tools/make_map.py [--force]
+"""Generate the tileset and the starter map. Run: python tools/make_map.py [--force]
 
-Edit maps/map_data/level1.tmx in Tiled afterwards. --force discards those edits.
+Edit maps/map_data/compound.tmx in Tiled afterwards. --force discards those edits.
 """
 
 import random
@@ -11,62 +11,70 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 TILESET = ROOT / "assets" / "tiles" / "tileset.png"
-MAP = ROOT / "maps" / "map_data" / "level1.tmx"
+MAP = ROOT / "maps" / "map_data" / "compound.tmx"
 
-COLS, ROWS, TILE = 22, 15, 48  # 1056x720; the rest of the window is the sidebar
-WAYPOINTS = [(-1, 2), (5, 2), (5, 11), (10, 11), (10, 4), (16, 4), (16, 12), (22, 12)]
+COLS, ROWS, TILE = 27, 15, 48  # 1296x720, drawn centred in the 1280 wide window
+LEFT, TOP, RIGHT, BOTTOM = 7, 3, 19, 11  # compound walls
+# (column, row, width, height) of each barrel opening, in tiles
+BARRICADES = ((12, TOP, 2, 1), (12, BOTTOM, 2, 1), (LEFT, 6, 1, 2), (RIGHT, 6, 1, 2))
+CRATES = ((10, 5), (16, 9))
+PLAYER = (13, 7)
+SPAWNS = ((1, 1), (13, 0), (25, 1), (1, 7), (25, 7), (1, 13), (13, 14), (25, 13))
 
-GRASS_IDS, DECOR_IDS, ROAD_ID = (0, 1, 2), (3, 4), 8  # road: ids 8..23 by neighbour mask
-NEIGHBOURS = ((0, -1, 1), (1, 0, 2), (0, 1, 4), (-1, 0, 8))  # up, right, down, left
-
-GRASS, GRASS_SPECKS = (86, 138, 72), ((98, 154, 80), (76, 124, 66))
-DIRT, DIRT_SPECKS, DIRT_EDGE = (176, 140, 96), ((190, 156, 112), (160, 124, 84)), (112, 86, 60)
+GRASS, ROCK, BUSH, FLOOR, THRESHOLD, WALL, CRATE = (0, 1, 2), 3, 4, (5, 6), 7, 8, 9
 
 
-def ground(base: tuple, specks: tuple, rng: random.Random) -> Image.Image:
+def noise(base: tuple, specks: tuple, rng: random.Random, count: int = 22) -> Image.Image:
     img = Image.new("RGBA", (16, 16), base)
-    for _ in range(18):
+    for _ in range(count):
         img.putpixel((rng.randrange(16), rng.randrange(16)), (*rng.choice(specks), 255))
     return img
 
 
 def tileset() -> Image.Image:
-    rng = random.Random(1)
-    tiles = {i: ground(GRASS, GRASS_SPECKS, rng) for i in GRASS_IDS}
+    rng = random.Random(3)
+    grass = ((54, 76, 50), ((64, 88, 56), (46, 64, 44), (80, 82, 52)))
+    tiles = {i: noise(*grass, rng) for i in GRASS}
 
-    rock = Image.new("RGBA", (16, 16))
-    d = ImageDraw.Draw(rock)
-    d.ellipse((2, 5, 13, 14), fill=(118, 124, 130), outline=(48, 52, 60))
-    d.ellipse((4, 6, 9, 9), fill=(160, 166, 172))
-    bush = Image.new("RGBA", (16, 16))
-    d = ImageDraw.Draw(bush)
-    for box in ((1, 6, 9, 14), (6, 5, 14, 14), (4, 2, 11, 9)):
-        d.ellipse(box, fill=(48, 100, 56), outline=(28, 58, 38))
-    d.point([(6, 5), (10, 8), (4, 9)], fill=(110, 170, 90))
-    tiles[3], tiles[4] = rock, bush
+    tiles[ROCK] = noise(*grass, rng)
+    d = ImageDraw.Draw(tiles[ROCK])
+    d.ellipse((4, 6, 12, 12), fill=(92, 96, 100), outline=(36, 40, 44))
+    d.line((6, 8, 8, 7), fill=(130, 134, 138))
 
-    sides = {1: (0, 0, 15, 1), 2: (14, 0, 15, 15), 4: (0, 14, 15, 15), 8: (0, 0, 1, 15)}
-    for mask in range(16):
-        road = ground(DIRT, DIRT_SPECKS, rng)
-        d = ImageDraw.Draw(road)
-        for bit, box in sides.items():
-            if not mask & bit:
-                d.rectangle(box, fill=DIRT_EDGE)
-        tiles[ROAD_ID + mask] = road
+    tiles[BUSH] = noise(*grass, rng)
+    d = ImageDraw.Draw(tiles[BUSH])
+    for end in ((3, 4), (8, 2), (13, 5), (4, 11), (12, 12)):
+        d.line((8, 9, *end), fill=(92, 72, 50))
 
-    sheet = Image.new("RGBA", (8 * 16, 3 * 16))
+    for tile_id in FLOOR:
+        img = noise((104, 100, 94), ((114, 110, 102), (92, 88, 84)), rng, 14)
+        d = ImageDraw.Draw(img)
+        d.line((0, 0, 15, 0), fill=(82, 78, 74))
+        d.line((0, 0, 0, 15), fill=(82, 78, 74))
+        tiles[tile_id] = img
+
+    tiles[THRESHOLD] = noise((96, 78, 58), ((112, 92, 68), (78, 62, 46)), rng)
+
+    wall = Image.new("RGBA", (16, 16), (126, 78, 62))
+    d = ImageDraw.Draw(wall)
+    for row, y in enumerate((0, 4, 8, 12)):
+        d.line((0, y, 15, y), fill=(66, 44, 40))
+        for x in ((3, 11) if row % 2 else (7, 15)):
+            d.line((x, y, x, y + 3), fill=(66, 44, 40))
+    d.rectangle((0, 0, 15, 15), outline=(44, 28, 28))
+    tiles[WALL] = wall
+
+    crate = Image.new("RGBA", (16, 16), (150, 110, 62))
+    d = ImageDraw.Draw(crate)
+    d.rectangle((0, 0, 15, 15), outline=(70, 46, 26))
+    d.rectangle((2, 2, 13, 13), outline=(104, 72, 40))
+    d.line((2, 2, 13, 13), fill=(104, 72, 40), width=2)
+    tiles[CRATE] = crate
+
+    sheet = Image.new("RGBA", (8 * 16, 2 * 16))
     for tile_id, img in tiles.items():
         sheet.paste(img, (tile_id % 8 * 16, tile_id // 8 * 16))
-    return sheet.resize((8 * TILE, 3 * TILE), Image.Resampling.NEAREST)
-
-
-def road_cells() -> set[tuple[int, int]]:
-    cells = set()
-    for (x1, y1), (x2, y2) in zip(WAYPOINTS, WAYPOINTS[1:]):
-        for x in range(min(x1, x2), max(x1, x2) + 1):
-            for y in range(min(y1, y2), max(y1, y2) + 1):
-                cells.add((x, y))
-    return cells
+    return sheet.resize((8 * TILE, 2 * TILE), Image.Resampling.NEAREST)
 
 
 def csv_layer(layer_id: int, name: str, gids: list[list[int]]) -> str:
@@ -78,43 +86,50 @@ def csv_layer(layer_id: int, name: str, gids: list[list[int]]) -> str:
 
 
 def tmx() -> str:
-    rng = random.Random(7)
-    road = road_cells()
-    ground_gids = [[0] * COLS for _ in range(ROWS)]
-    decor_gids = [[0] * COLS for _ in range(ROWS)]
+    rng = random.Random(11)
+    openings = {(c + i, r + j) for c, r, w, h in BARRICADES for i in range(w) for j in range(h)}
+    ground = [[0] * COLS for _ in range(ROWS)]
+    walls = [[0] * COLS for _ in range(ROWS)]
     for y in range(ROWS):
         for x in range(COLS):
-            if (x, y) in road:
-                mask = sum(bit for dx, dy, bit in NEIGHBOURS if (x + dx, y + dy) in road)
-                ground_gids[y][x] = ROAD_ID + mask + 1  # gid = tile id + 1
+            inside = LEFT < x < RIGHT and TOP < y < BOTTOM
+            edge = not inside and LEFT <= x <= RIGHT and TOP <= y <= BOTTOM
+            if (x, y) in openings:
+                tile = THRESHOLD
+            elif inside or edge:
+                tile = rng.choice(FLOOR)
             else:
-                ground_gids[y][x] = rng.choice(GRASS_IDS) + 1
-                if rng.random() < 0.08:
-                    decor_gids[y][x] = rng.choice(DECOR_IDS) + 1
+                tile = rng.choices((*GRASS, ROCK, BUSH), (30, 30, 30, 4, 5))[0]
+            ground[y][x] = tile + 1  # gid = tile id + 1
+            if edge and (x, y) not in openings:
+                walls[y][x] = WALL + 1
+            if (x, y) in CRATES:
+                walls[y][x] = CRATE + 1
 
-    buildable = "".join(
-        f'  <tile id="{i}"><properties><property name="buildable" type="bool" value="true"/>'
-        "</properties></tile>\n"
-        for i in GRASS_IDS
+    objects = []
+    for c, r, w, h in BARRICADES:
+        objects.append(f'x="{c * TILE}" y="{r * TILE}" width="{w * TILE}" height="{h * TILE}"/>')
+    barricades = "".join(f'  <object id="{i + 1}" {o}\n' for i, o in enumerate(objects))
+
+    markers = [("player", PLAYER), *(("spawn", cell) for cell in SPAWNS)]
+    points = "".join(
+        f'  <object id="{len(BARRICADES) + i + 1}" name="{name}" x="{x * TILE + TILE // 2}" '
+        f'y="{y * TILE + TILE // 2}"><point/></object>\n'
+        for i, (name, (x, y)) in enumerate(markers)
     )
-    centres = [(x * TILE + TILE // 2, y * TILE + TILE // 2) for x, y in WAYPOINTS]
-    ox, oy = centres[0]
-    points = " ".join(f"{x - ox},{y - oy}" for x, y in centres)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<map version="1.10" orientation="orthogonal" renderorder="right-down" width="{COLS}" '
-        f'height="{ROWS}" tilewidth="{TILE}" tileheight="{TILE}" infinite="0" nextlayerid="4" '
-        'nextobjectid="2">\n'
+        f'height="{ROWS}" tilewidth="{TILE}" tileheight="{TILE}" infinite="0" nextlayerid="5" '
+        f'nextobjectid="{len(BARRICADES) + len(markers) + 1}">\n'
         f' <tileset firstgid="1" name="terrain" tilewidth="{TILE}" tileheight="{TILE}" '
-        'tilecount="24" columns="8">\n'
-        f'  <image source="../../assets/tiles/tileset.png" width="{8 * TILE}" height="{3 * TILE}"/>\n'
-        f"{buildable} </tileset>\n"
-        + csv_layer(1, "ground", ground_gids)
-        + csv_layer(2, "decor", decor_gids)
-        + ' <objectgroup id="3" name="path">\n'
-        f'  <object id="1" name="path" x="{ox}" y="{oy}">\n'
-        f'   <polyline points="{points}"/>\n'
-        "  </object>\n </objectgroup>\n</map>\n"
+        'tilecount="16" columns="8">\n'
+        f'  <image source="../../assets/tiles/tileset.png" width="{8 * TILE}" height="{2 * TILE}"/>\n'
+        " </tileset>\n"
+        + csv_layer(1, "ground", ground)
+        + csv_layer(2, "walls", walls)
+        + f' <objectgroup id="3" name="barricades">\n{barricades} </objectgroup>\n'
+        + f' <objectgroup id="4" name="markers">\n{points} </objectgroup>\n</map>\n'
     )
 
 

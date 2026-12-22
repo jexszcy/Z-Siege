@@ -1,0 +1,51 @@
+import math
+import random
+
+from pygame import Vector2
+
+from systems.weapons import WeaponSpec
+
+
+class Bullet:
+    def __init__(self, pos: Vector2, angle: float, spec: WeaponSpec) -> None:
+        self.pos = Vector2(pos)
+        self.velocity = Vector2(math.cos(angle), math.sin(angle)) * spec.speed
+        self.spec = spec
+        self.travelled = 0.0
+        self.pierce = spec.penetration
+        self.hit: set[int] = set()
+
+    @property
+    def damage(self) -> float:
+        """Full inside effective range, falling to half at twice that."""
+        excess = max(0.0, self.travelled / self.spec.effective_range - 1.0)
+        return self.spec.damage * max(0.5, 1.0 - 0.5 * excess)
+
+
+class Casing:
+    """Ejected brass: flies out to the right of the gun, spins, skids to a stop."""
+
+    def __init__(self, pos: Vector2, aim: float) -> None:
+        side = aim + math.pi / 2 + random.uniform(-0.4, 0.4)
+        self.pos = Vector2(pos)
+        self.velocity = Vector2(math.cos(side), math.sin(side)) * random.uniform(90, 160)
+        self.angle = random.uniform(0, 360)
+        self.spin = random.uniform(400, 900)
+        self.life = 6.0
+
+    def update(self, dt: float) -> None:
+        friction = math.exp(-6 * dt)
+        self.pos += self.velocity * dt
+        self.velocity *= friction
+        self.angle += self.spin * dt
+        self.spin *= friction
+        self.life -= dt
+
+
+class Effect:
+    """Short-lived visual: "corpse", "blood" or "blast"."""
+
+    def __init__(self, kind: str, pos: Vector2, life: float, angle: float = 0.0, data: str = "") -> None:
+        self.kind, self.pos, self.angle, self.data = kind, Vector2(pos), angle, data
+        self.life = life
+        self.age = 0.0

@@ -1,5 +1,4 @@
 pygame-ce==2.5.8
-pygame_gui==0.6.14
 PyTMX==3.32
-pillow==13.0.0  # sprite generation
-pyinstaller==6.22.3  # Windows build
+pillow==13.0.0  # tools/make_sprites.py, tools/make_map.py
+pyinstaller==6.22.3  # build.ps1

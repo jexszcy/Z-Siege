@@ -1,12 +1,14 @@
 import pygame
 
 import config
+from engine import audio
 from engine.scene_manager import SceneManager
 from ui.main_menu import TitleScene
 
 
 class Game:
     def __init__(self) -> None:
+        pygame.mixer.pre_init(22050, -16, 1, 512)  # small buffer so shots are not late
         pygame.init()
         # SCALED keeps the logical resolution and remaps mouse coordinates for us.
         self.screen = pygame.display.set_mode(
@@ -14,6 +16,7 @@ class Game:
         )
         pygame.display.set_caption(config.TITLE)
         self.clock = pygame.time.Clock()
+        audio.start_music()
         self.scenes = SceneManager(TitleScene())
 
     def run(self) -> None:
@@ -25,6 +28,8 @@ class Game:
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     pygame.display.toggle_fullscreen()
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_m:
+                    audio.toggle_mute()
                 else:
                     self.scenes.scene.handle(event)
             self.scenes.update(dt)

@@ -1,8 +1,13 @@
-"""Load a Tiled map. Needs: layers "ground" and "decor", object layer "path" with a polyline."""
+"""Load a Tiled map.
+
+Needs: tile layers "ground" and "walls" (any tile in "walls" is solid), object layer "barricades"
+(rectangles snapped to tiles) and object layer "markers" (points named "player" or "spawn").
+"""
 
 from pathlib import Path
 
 import pygame
+from pygame import Vector2
 from pytmx.util_pygame import load_pygame
 
 from utils.resource_paths import ROOT
@@ -19,24 +24,32 @@ class GameMap:
 
         # Tiles never change, so render them once.
         self.background = pygame.Surface((self.cols * self.tile, self.rows * self.tile))
-        for layer_name in ("ground", "decor"):
+        for layer_name in ("ground", "walls"):
             for x, y, image in tmx.get_layer_by_name(layer_name).tiles():
                 self.background.blit(image, (x * self.tile, y * self.tile))
 
-        ground = tmx.layers.index(tmx.get_layer_by_name("ground"))
-        decor = tmx.get_layer_by_name("decor").data
-        self.buildable: set[Cell] = {
-            (x, y)
-            for x in range(self.cols)
-            for y in range(self.rows)
-            if not decor[y][x] and (tmx.get_tile_properties(x, y, ground) or {}).get("buildable")
-        }
+        data = tmx.get_layer_by_name("walls").data
+        self.walls: set[Cell] = {(x, y) for y in range(self.rows) for x in range(self.cols) if data[y][x]}
 
-        points = next((o.points for o in tmx.get_layer_by_name("path") if hasattr(o, "points")), ())
-        if len(points) < 2:
-            raise ValueError(f'{name}: object layer "path" needs a polyline')
-        self.waypoints = [pygame.Vector2(p[0], p[1]) for p in points]
+        self.barricade_cells: list[list[Cell]] = []
+        for rect in tmx.get_layer_by_name("barricades"):
+            xs = range(int(rect.x // self.tile), int((rect.x + rect.width) // self.tile))
+            ys = range(int(rect.y // self.tile), int((rect.y + rect.height) // self.tile))
+            self.barricade_cells.append([(x, y) for x in xs for y in ys])
 
-    def cell_at(self, pos: tuple[float, float]) -> Cell | None:
-        x, y = int(pos[0] // self.tile), int(pos[1] // self.tile)
-        return (x, y) if 0 <= x < self.cols and 0 <= y < self.rows else None
+        markers = tmx.get_layer_by_name("markers")
+        self.spawns = [Vector2(o.x, o.y) for o in markers if o.name == "spawn"]
+        start = next((Vector2(o.x, o.y) for o in markers if o.name == "player"), None)
+        if start is None or not self.spawns or not all(self.barricade_cells):
+            raise ValueError(f"{name}: needs a player marker, spawn markers and tile-sized barricades")
+        self.start = start
+
+    def cell_of(self, pos: Vector2) -> Cell:
+        """Cell containing pos, clamped to the map."""
+        return (
+            min(max(int(pos.x // self.tile), 0), self.cols - 1),
+            min(max(int(pos.y // self.tile), 0), self.rows - 1),
+        )
+
+    def centre(self, cell: Cell) -> Vector2:
+        return Vector2((cell[0] + 0.5) * self.tile, (cell[1] + 0.5) * self.tile)

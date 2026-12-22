@@ -1,0 +1,115 @@
+"""Guns. Rounds in the gun include the chambered one, so a tactical reload gives mag + 1."""
+
+import math
+import random
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class WeaponSpec:
+    name: str
+    price: int
+    auto: bool
+    interval: float  # seconds between shots
+    mag: int
+    reload_tactical: float  # round still chambered (per shell for tube magazines)
+    reload_empty: float  # slide or bolt must be released too
+    damage: float  # per pellet
+    pellets: int
+    speed: float  # bullet px/s
+    spread: float  # degrees each side, standing and settled
+    bloom: float  # spread added by each shot (recoil)
+    max_bloom: float
+    recovery: float  # degrees of bloom recovered per second
+    move_spread: float
+    effective_range: float  # px of full damage, then falls toward half
+    penetration: int  # extra zombies a bullet passes through
+    knockback: float  # px pushed per pellet
+    recoil_push: float  # px the shooter is pushed back
+    reserve: int | None  # None = unlimited
+    ammo_price: int  # refill the reserve
+    per_shell: bool = False
+
+
+WEAPONS = (
+    WeaponSpec("Pistol", 0, False, 0.15, 15, 1.5, 2.1, 26, 1, 1400,
+               1.0, 2.5, 9, 14, 3.0, 300, 0, 6, 1.0, None, 0),
+    WeaponSpec("SMG", 600, True, 0.075, 30, 2.1, 2.6, 18, 1, 1400,
+               2.0, 1.3, 11, 16, 2.5, 260, 0, 4, 0.6, 180, 150),
+    WeaponSpec("Shotgun", 1100, False, 0.85, 6, 0.5, 0.9, 16, 8, 1200,
+               7.0, 2.0, 4, 8, 2.0, 180, 0, 5, 5.0, 36, 200, True),
+    WeaponSpec("Assault rifle", 2400, True, 0.1, 30, 2.3, 2.9, 40, 1, 2000,
+               0.8, 1.8, 10, 13, 5.0, 520, 1, 9, 1.5, 150, 350),
+    WeaponSpec("Sniper rifle", 3200, False, 1.4, 5, 3.0, 3.6, 260, 1, 2600,
+               0.1, 6.0, 8, 6, 9.0, 1400, 4, 22, 6.0, 30, 400),
+)
+
+
+class Gun:
+    def __init__(self, spec: WeaponSpec) -> None:
+        self.spec = spec
+        self.rounds = spec.mag
+        self.reserve = spec.reserve
+        self.cooldown = 0.0
+        self.bloom = 0.0
+        self.reload_left = 0.0
+        self.reload_total = 0.0
+
+    @property
+    def reloading(self) -> bool:
+        return self.reload_left > 0
+
+    def _capacity(self) -> int:
+        return self.spec.mag + (1 if self.rounds else 0)
+
+    def start_reload(self) -> bool:
+        if self.reloading or self.reserve == 0 or self.rounds >= self._capacity():
+            return False
+        empty = self.rounds == 0
+        self.reload_total = self.spec.reload_empty if empty else self.spec.reload_tactical
+        self.reload_left = self.reload_total
+        return True
+
+    def cancel_reload(self) -> None:
+        self.reload_left = 0.0
+
+    def _load(self) -> None:
+        wanted = 1 if self.spec.per_shell else self._capacity() - self.rounds
+        if self.reserve is not None:
+            wanted = min(wanted, self.reserve)
+            self.reserve -= wanted
+        self.rounds += wanted
+
+    def update(self, dt: float) -> bool:
+        """Advance timers. True when a magazine or shell went in."""
+        # Keep the remainder so full-auto holds its true rate at any frame rate.
+        self.cooldown = max(self.cooldown - dt, -dt)
+        self.bloom = max(0.0, self.bloom - self.spec.recovery * dt)
+        if not self.reloading:
+            return False
+        self.reload_left -= dt
+        if self.reload_left > 0:
+            return False
+        self.reload_left = 0.0
+        self._load()
+        if self.spec.per_shell:
+            self.start_reload()
+        return True
+
+    def fire(self, pressed: bool, held: bool, moving: bool) -> list[float] | None:
+        """Pellet angle offsets in radians if a shot leaves the barrel, else None."""
+        if not (pressed or (held and self.spec.auto)) or self.cooldown > 0 or not self.rounds:
+            return None
+        if self.reloading:
+            if not self.spec.per_shell:
+                return None
+            self.cancel_reload()  # shells can be interrupted by firing
+        spec = self.spec
+        spread = spec.spread + self.bloom + (spec.move_spread if moving else 0.0)
+        self.rounds -= 1
+        self.cooldown = max(self.cooldown, -spec.interval) + spec.interval
+        self.bloom = min(spec.max_bloom, self.bloom + spec.bloom)
+        return [math.radians(random.uniform(-spread, spread)) for _ in range(spec.pellets)]
+
+    def refill(self) -> None:
+        self.reserve = self.spec.reserve

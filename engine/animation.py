@@ -1,9 +1,13 @@
 import pygame
 
 
-class Animation:
-    """Play sprite sheet frames at a fixed rate, independent of game FPS."""
+def frame_index(time: float, fps: float, count: int, loop: bool = True) -> int:
+    """Sprite sheet column to show after time seconds, independent of game FPS."""
+    index = int(time * fps)
+    return index % count if loop else min(index, count - 1)
 
+
+class Animation:
     def __init__(self, frames: list[pygame.Surface], fps: float, loop: bool = True) -> None:
         self.frames = frames
         self.fps = fps
@@ -14,12 +18,5 @@ class Animation:
         self.time += dt
 
     @property
-    def done(self) -> bool:
-        return not self.loop and self.time * self.fps >= len(self.frames)
-
-    @property
     def frame(self) -> pygame.Surface:
-        index = int(self.time * self.fps)
-        if self.loop:
-            return self.frames[index % len(self.frames)]
-        return self.frames[min(index, len(self.frames) - 1)]
+        return self.frames[frame_index(self.time, self.fps, len(self.frames), self.loop)]

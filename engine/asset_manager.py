@@ -1,6 +1,6 @@
 """Load each asset once. Call only after the display mode is set."""
 
-from functools import cache
+from functools import cache, lru_cache
 
 import pygame
 
@@ -21,6 +21,12 @@ def sheet(name: str, size: int) -> list[list[pygame.Surface]]:
         [full.subsurface((col * size, row * size, size, size)) for col in range(cols)]
         for row in range(rows)
     ]
+
+
+@lru_cache(maxsize=1500)
+def rotated(name: str, size: int, row: int, col: int, degrees: int) -> pygame.Surface:
+    """A sheet frame turned clockwise on screen. Callers quantize degrees so this caches well."""
+    return pygame.transform.rotate(sheet(name, size)[row][col], -degrees)
 
 
 @cache
