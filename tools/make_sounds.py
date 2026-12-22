@@ -63,7 +63,7 @@ def music() -> list[float]:
 
 
 SOUNDS = {
-    "Pistol": lambda: gunshot(0.18, 220, 0.55),
+    "Pistol": lambda: gunshot(0.22, 220, 0.85),
     "SMG": lambda: gunshot(0.12, 260, 0.45),
     "Shotgun": lambda: gunshot(0.4, 130, 0.75),
     "Assault rifle": lambda: gunshot(0.2, 180, 0.6),
@@ -75,8 +75,8 @@ SOUNDS = {
     "hit": lambda: noise(0.08, 0.5, 5, 0.8),
     "die": lambda: mix(tone(0.4, 170, 60, 0.35, 3), noise(0.25, 0.3, 5, 0.9)),
     "hurt": lambda: mix(tone(0.25, 320, 140, 0.45, 4), noise(0.1, 0.3, 4, 0.6)),
-    "barrel_hit": lambda: mix(tone(0.15, 190, 120, 0.45, 6), noise(0.08, 0.35, 5, 0.6)),
-    "barrel_break": lambda: mix(noise(0.45, 0.7, 5, 0.5), tone(0.3, 140, 50, 0.5, 4)),
+    "wood_hit": lambda: mix(tone(0.15, 190, 120, 0.45, 6), noise(0.08, 0.35, 5, 0.6)),
+    "wood_break": lambda: mix(noise(0.45, 0.7, 5, 0.5), tone(0.3, 140, 50, 0.5, 4)),
     "repair": lambda: mix(tone(0.06, 700, 500, 0.3, 4), noise(0.05, 0.3, 4, 0.3)),
     "explode": lambda: mix(noise(0.7, 0.8, 4, 0.9), tone(0.6, 100, 30, 0.6, 4)),
     "buy": lambda: mix(tone(0.12, 880, 880, 0.3, 3), after(0.09, tone(0.2, 1320, 1320, 0.3, 4))),

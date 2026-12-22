@@ -8,13 +8,12 @@ class ZombieKind:
     name: str
     hp: float
     speed: float  # px/s
-    damage: float  # per hit, to player or barrels
+    damage: float  # per hit, to player or barricades
     interval: float  # seconds between hits
     radius: float
     reward: int
     first_wave: int
     weight: int  # spawn share
-    sprite: int  # cell size of its sprite sheet
     knockback_taken: float = 1.0
     blast_radius: float = 0.0
     blast_damage: float = 0.0
@@ -23,10 +22,10 @@ class ZombieKind:
 KINDS = {
     k.name: k
     for k in (
-        ZombieKind("walker", 60, 52, 10, 1.0, 14, 20, 1, 10, 64),
-        ZombieKind("runner", 40, 135, 5, 0.6, 13, 30, 3, 4, 64),
-        ZombieKind("brute", 450, 28, 35, 1.8, 22, 90, 5, 1, 96, knockback_taken=0.15),
-        ZombieKind("bloater", 120, 42, 8, 1.2, 18, 45, 7, 2, 80, 0.5, 95, 35),
+        ZombieKind("walker", 60, 52, 10, 1.0, 16, 20, 1, 10),
+        ZombieKind("runner", 40, 135, 5, 0.6, 15, 30, 3, 4),
+        ZombieKind("brute", 450, 28, 35, 1.8, 22, 90, 5, 1, knockback_taken=0.15),
+        ZombieKind("bloater", 120, 42, 8, 1.2, 21, 45, 7, 2, blast_radius=95, blast_damage=35, knockback_taken=0.5),
     )
 }
 

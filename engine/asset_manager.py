@@ -1,5 +1,6 @@
 """Load each asset once. Call only after the display mode is set."""
 
+import json
 from functools import cache, lru_cache
 
 import pygame
@@ -23,7 +24,7 @@ def sheet(name: str, size: int) -> list[list[pygame.Surface]]:
     ]
 
 
-@lru_cache(maxsize=1500)
+@lru_cache(maxsize=900)
 def rotated(name: str, size: int, row: int, col: int, degrees: int) -> pygame.Surface:
     """A sheet frame turned clockwise on screen. Callers quantize degrees so this caches well."""
     return pygame.transform.rotate(sheet(name, size)[row][col], -degrees)
@@ -32,3 +33,9 @@ def rotated(name: str, size: int, row: int, col: int, degrees: int) -> pygame.Su
 @cache
 def font(size: int) -> pygame.font.Font:
     return pygame.font.Font(None, size)
+
+
+@cache
+def meta(name: str) -> dict:
+    """Sizes written by tools/build_art.py."""
+    return json.loads(resource(name).read_text())

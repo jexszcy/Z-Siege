@@ -12,15 +12,16 @@ from systems.world import Controls, World
 from ui import shop
 from ui.hud import draw_crosshair, draw_hud
 from ui.widgets import GOLD, RED, draw_text, shade
-from ui.world_view import draw_world
+from ui.world_view import draw_prompt, draw_world, preload
 
-SHAKE = {"Shotgun": 5.0, "Sniper rifle": 6.0, "Assault rifle": 2.0, "explode": 8.0, "hurt": 4.0}
+SHAKE = {"Pistol": 3.0, "SMG": 2.0, "Shotgun": 7.0, "Sniper rifle": 8.0, "Assault rifle": 3.0, "explode": 8.0, "hurt": 4.0}
 
 
 class PlayScene(Scene):
-    def __init__(self, back: Callable[[], Scene]) -> None:
-        self.back = back
-        self.world = World(GameMap(config.MAP_NAME))
+    def __init__(self, back: Callable[[], Scene], theme: str) -> None:
+        self.back, self.theme = back, theme
+        self.world = World(GameMap(theme))
+        preload(theme)
         # Centre the map in the window.
         self.offset = Vector2((config.WIDTH - self.world.map.background.get_width()) // 2,
                               (config.HEIGHT - self.world.map.background.get_height()) // 2)
@@ -52,7 +53,7 @@ class PlayScene(Scene):
     def _key(self, key: int) -> None:
         if self.world.over:
             if key == pygame.K_RETURN:
-                self.next = PlayScene(self.back)
+                self.next = PlayScene(self.back, self.theme)
             elif key == pygame.K_ESCAPE:
                 self.next = self.back()
         elif key == pygame.K_b and not self.paused:
@@ -104,6 +105,7 @@ class PlayScene(Scene):
         draw_world(screen, self.world, self.offset + jitter)
         if self.world.player.since_hurt < 0.3:
             shade(screen, int(90 * (1 - self.world.player.since_hurt / 0.3)), (160, 0, 0))
+        draw_prompt(screen, self.world, self.offset)
         draw_hud(screen, self.world)
 
         middle = config.WIDTH // 2

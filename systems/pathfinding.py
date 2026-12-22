@@ -13,7 +13,7 @@ def neighbours(cell: Cell, cols: int, rows: int):
 
 
 def flow_field(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[Cell, float]) -> dict[Cell, float]:
-    """Cost from every reachable cell to goal. extra = penalty for entering a cell (barrels)."""
+    """Cost from every reachable cell to goal. extra = penalty for entering a cell (barricades)."""
     cost = {goal: 0.0}
     queue = [(0.0, goal)]
     while queue:

@@ -7,7 +7,7 @@ Cell = tuple[int, int]
 
 
 class Barricade:
-    """A line of barrels across an opening. Damage and repairs are kept as hp."""
+    """Planks nailed across an opening. Damage and repairs are kept as hp."""
 
     def __init__(self, cells: list[Cell]) -> None:
         self.cells = cells

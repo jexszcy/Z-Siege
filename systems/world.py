@@ -146,7 +146,7 @@ class World:
         return zombie
 
     def blocked(self, pos: Vector2, radius: float, old: Vector2) -> bool:
-        """Would a circle at pos overlap a wall or barrels it was not already inside?"""
+        """Would a circle at pos overlap a wall or barricades it was not already inside?"""
         tile = self.map.tile
         for x in range(int((pos.x - radius) // tile), int((pos.x + radius) // tile) + 1):
             for y in range(int((pos.y - radius) // tile), int((pos.y + radius) // tile) + 1):
@@ -156,7 +156,7 @@ class World:
                 near = Vector2(min(max(pos.x, x * tile), (x + 1) * tile), min(max(pos.y, y * tile), (y + 1) * tile))
                 if pos.distance_squared_to(near) >= radius * radius:
                     continue
-                # Barrels rebuilt around someone must not trap them.
+                # Planks nailed back around someone must not trap them.
                 if barricade and old.distance_squared_to(near) < radius * radius:
                     continue
                 return True
@@ -209,7 +209,7 @@ class World:
         self.bullets += [Bullet(player.pos, player.angle + offset, gun.spec) for offset in offsets]
         self.casings.append(Casing(player.pos + heading(player.angle) * 18, player.angle))
         self.move(player.pos, heading(player.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS)
-        player.flash = 0.05
+        player.flash = config.FLASH_TIME
         self.events.append(gun.spec.name)
 
     def repair_target(self) -> Barricade | None:
@@ -220,7 +220,7 @@ class World:
         return min(damaged, key=lambda b: b.distance_to(self.player.pos), default=None)
 
     def _wall_fraction(self, start: Vector2, end: Vector2) -> float | None:
-        """Where along the segment a wall is first met. Bullets fly over barrels."""
+        """Where along the segment a wall is first met. Bullets pass between the planks."""
         steps = int(start.distance_to(end) // 6) + 1
         for i in range(steps + 1):
             point = start.lerp(end, i / steps)
@@ -249,6 +249,8 @@ class World:
                     stopped = True
                     break
                 bullet.pierce -= 1
+            if wall is not None and not stopped:
+                self.effects.append(Effect("spark", bullet.pos.lerp(end, wall), 0.15))
             bullet.travelled += bullet.pos.distance_to(end)
             bullet.pos = end
             if not stopped and wall is None and 0 <= end.x <= width and 0 <= end.y <= height:
@@ -303,7 +305,7 @@ class World:
     def _update_zombies(self, dt: float) -> None:
         self._field_timer -= dt
         if self._field_timer <= 0:
-            # Stronger barrels are a longer "detour", so zombies favour broken openings.
+            # Stronger barricades are a longer "detour", so zombies favour broken openings.
             extra = {c: b.hp / 10 for c, b in self.barricade_at.items() if b.intact}
             self._field = flow_field(
                 self.map.cell_of(self.player.pos), self.map.cols, self.map.rows, self.map.walls, extra
@@ -356,7 +358,8 @@ class World:
             self.events.append("hurt")
         elif barricade:
             barricade.damage(kind.damage)
-            self.events.append("barrel_break" if not barricade.intact else "barrel_hit")
+            self.effects.append(Effect("splinter", zombie.pos.lerp(barricade.rect.center, 0.5), 0.3, zombie.angle))
+            self.events.append("wood_break" if not barricade.intact else "wood_hit")
 
     def _separate(self) -> None:
         for i, a in enumerate(self.zombies):

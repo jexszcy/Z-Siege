@@ -1,4 +1,4 @@
 pygame-ce==2.5.8
 PyTMX==3.32
-pillow==13.0.0  # tools/make_sprites.py, tools/make_map.py
+pillow==13.0.0  # tools/build_art.py
 pyinstaller==6.22.3  # build.ps1

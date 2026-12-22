@@ -23,8 +23,8 @@ DT = 1 / 60
 PISTOL, SMG, SHOTGUN, RIFLE, SNIPER = range(5)
 
 
-def new_world() -> World:
-    world = World(GameMap(config.MAP_NAME), seed=1)
+def new_world(theme: str = "forest") -> World:
+    world = World(GameMap(theme), seed=1)
     world.break_left = 1e9  # no automatic waves unless a test asks
     return world
 
@@ -141,9 +141,9 @@ def test_repair() -> None:
 
 
 def test_zombies_reach_player() -> None:
-    """Every spawn point and every kind must be able to break in."""
-    for name in KINDS:
-        world = new_world()
+    """In every location, every spawn point and every kind must be able to break in."""
+    for theme, name in ((t, k) for t in config.THEMES for k in KINDS):
+        world = new_world(theme)
         for spawn in world.map.spawns:
             world.spawn(name, spawn)
         for _ in range(round(150 / DT)):
@@ -151,8 +151,17 @@ def test_zombies_reach_player() -> None:
             world.update(DT, Controls())
             if all(z.attacking and z.pos.distance_to(world.player.pos) < 90 for z in world.zombies[:1]):
                 break
-        assert world.zombies[0].pos.distance_to(world.player.pos) < 90, name
-        assert any(not b.intact for b in world.barricades), name
+        assert world.zombies[0].pos.distance_to(world.player.pos) < 90, (theme, name)
+        assert any(not b.intact for b in world.barricades), (theme, name)
+
+
+def test_every_location() -> None:
+    """Spawns and the player start in the open, and barricades are not buried under props."""
+    for theme in config.THEMES:
+        world = new_world(theme)
+        for pos in (*world.map.spawns, world.map.start):
+            assert world.map.cell_of(pos) not in world.map.walls, (theme, pos)
+        assert not world.map.walls & set(world.barricade_at), theme
 
 
 def test_hurt_and_death() -> None:
@@ -175,7 +184,7 @@ def test_waves_and_money() -> None:
     assert [waves.wave_size(w) for w in (1, 2, 3)] == [6, 10, 14]
     assert waves.reward("brute", 5) > waves.reward("runner", 5) > waves.reward("walker", 5) > waves.reward("walker", 1)
 
-    world = World(GameMap(config.MAP_NAME), seed=2)
+    world = World(GameMap("forest"), seed=2)
     seen = {}
     for wave in range(1, 9):
         world.skip_break()
@@ -216,14 +225,17 @@ def test_scene_input() -> None:
         scene.update(DT)
 
     title = TitleScene()
+    title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_3))
+    title.draw(pygame.display.get_surface())
     title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
     scene = title.next
-    assert isinstance(scene, PlayScene)
+    assert isinstance(scene, PlayScene) and scene.world.map.theme == "hospital"
     gun = scene.world.player.gun
 
     send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 360))
     send(scene, pygame.MOUSEBUTTONUP, button=1, pos=(900, 360))
     assert gun.rounds == 14, "left click fires"
+    assert scene.world.player.flash > 0, "and shows a muzzle flash"
     send(scene, pygame.MOUSEBUTTONDOWN, button=3, pos=(900, 360))
     assert gun.reloading, "right click reloads"
 

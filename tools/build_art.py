@@ -1,0 +1,220 @@
+"""Turn the generated pictures in art/raw into game assets. Run: python tools/build_art.py
+
+Sprite sheets were generated on flat magenta. Pictures per theme:
+    bg_<theme>.jpg       top-down ground
+    zombies_<theme>.jpg  4 rows (walker, runner, brute, bloater) x 4 walk frames, facing right
+    objects_<theme>.jpg  wall block, prop 1, prop 2, prop 3 (left to right)
+plus player.jpg (five gun poses) and planks.jpg.
+"""
+
+import json
+import random
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "art" / "raw"
+ASSETS = ROOT / "assets"
+
+THEMES = ("forest", "highway", "hospital", "graveyard", "warehouse")
+KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}  # longest side in game px
+# wall art: (part of the block that makes one tile, brightness). Smaller part = bigger detail.
+WALL_STYLE = {"forest": (0.34, 0.85), "highway": (1.0, 0.8), "hospital": (0.29, 0.66),
+              "graveyard": (1.0, 1.15), "warehouse": (0.6, 0.9)}
+GUNS = ("pistol", "smg", "shotgun", "rifle", "sniper")
+PLAYER_SCALE = 0.31
+PLAYER_BACK = 95  # source px from the character's back to the middle of the torso
+
+
+def keyed(path: Path) -> Image.Image:
+    """Magenta to transparency, without a pink fringe."""
+    rgb = Image.open(path).convert("RGB")
+    r, g, b = rgb.split()
+    magenta = ImageChops.subtract(ImageChops.darker(r, b), g)
+    alpha = magenta.point(lambda v: 0 if v > 120 else 255 if v < 60 else (120 - v) * 255 // 60)
+    fringe = ImageChops.multiply(alpha.point(lambda v: 255 if v < 250 else 0).filter(ImageFilter.MaxFilter(7)),
+                                 magenta.point(lambda v: 255 if v > 25 else 0))
+    r = Image.composite(ImageChops.darker(r, ImageChops.add(g, Image.new("L", rgb.size, 30))), r, fringe)
+    b = Image.composite(ImageChops.darker(b, ImageChops.add(g, Image.new("L", rgb.size, 30))), b, fringe)
+    return Image.merge("RGBA", (r, g, b, alpha))
+
+
+def blobs(img: Image.Image, count: int) -> list[tuple[int, int, int, int]]:
+    """Bounding boxes of the count largest separate figures, in reading order."""
+    step = 4
+    small = img.getchannel("A").resize((img.width // step, img.height // step))
+    small = small.point(lambda v: 255 if v > 100 else 0)
+    width, height = small.size
+    pixels, seen, found = small.load(), set(), []
+    for y in range(height):
+        for x in range(width):
+            if not pixels[x, y] or (x, y) in seen:
+                continue
+            stack, members = [(x, y)], []
+            seen.add((x, y))
+            while stack:
+                cx, cy = stack.pop()
+                members.append((cx, cy))
+                for nx in (cx - 1, cx, cx + 1):
+                    for ny in (cy - 1, cy, cy + 1):
+                        if 0 <= nx < width and 0 <= ny < height and pixels[nx, ny] and (nx, ny) not in seen:
+                            seen.add((nx, ny))
+                            stack.append((nx, ny))
+            xs, ys = [m[0] for m in members], [m[1] for m in members]
+            box = (min(xs) * step, min(ys) * step, (max(xs) + 1) * step, (max(ys) + 1) * step)
+            found.append((len(members), box))
+    if len(found) < count:
+        raise ValueError(f"expected {count} separate figures, found {len(found)}")
+    boxes = [box for _, box in sorted(found, reverse=True)[:count]]
+    # Reading order: group into rows by vertical centre, then left to right.
+    boxes.sort(key=lambda b: b[1] + b[3])
+    rows, current = [], [boxes[0]]
+    for box in boxes[1:]:
+        previous = current[-1]
+        if (box[1] + box[3]) / 2 - (previous[1] + previous[3]) / 2 > (previous[3] - previous[1]) * 0.6:
+            rows.append(current)
+            current = []
+        current.append(box)
+    rows.append(current)
+    return [box for row in rows for box in sorted(row)]
+
+
+def place(cell: int, sprite: Image.Image, anchor: tuple, angle: float = 0.0, dx: float = 0.0) -> Image.Image:
+    """Put sprite so that anchor lands in the middle of a cell, then turn it about that point."""
+    canvas = Image.new("RGBA", (cell, cell))
+    canvas.alpha_composite(sprite, (round(cell / 2 - anchor[0] + dx), round(cell / 2 - anchor[1])))
+    return canvas.rotate(angle, Image.Resampling.BICUBIC) if angle else canvas
+
+
+def outlined(sprite: Image.Image) -> Image.Image:
+    """Dark rim so figures stand out from the painted ground."""
+    padded = Image.new("RGBA", (sprite.width + 4, sprite.height + 4))
+    padded.alpha_composite(sprite, (2, 2))
+    rim = Image.new("RGBA", padded.size, (0, 0, 0, 255))
+    rim.putalpha(padded.getchannel("A").filter(ImageFilter.MaxFilter(3)).point(lambda v: v * 220 // 255))
+    rim.alpha_composite(padded)
+    return rim
+
+
+def shrink(sprite: Image.Image, scale: float) -> Image.Image:
+    size = (max(1, round(sprite.width * scale)), max(1, round(sprite.height * scale)))
+    return outlined(sprite.resize(size, Image.Resampling.LANCZOS))
+
+
+def strip(rows: list[list[Image.Image]]) -> Image.Image:
+    cell = rows[0][0].width
+    sheet = Image.new("RGBA", (cell * max(map(len, rows)), cell * len(rows)))
+    for row, frames in enumerate(rows):
+        for col, frame in enumerate(frames):
+            sheet.paste(frame, (col * cell, row * cell))
+    return sheet
+
+
+def build_player() -> None:
+    art = keyed(RAW / "player.jpg")
+    unit = art.width / 1344
+    poses, muzzles = [], []
+    for box in blobs(art, len(GUNS)):
+        sprite = shrink(art.crop(box), PLAYER_SCALE / unit)
+        anchor = (PLAYER_BACK * PLAYER_SCALE + 2, sprite.height / 2)
+        poses.append((sprite, anchor))
+        muzzles.append(round(sprite.width - anchor[0] - 2))
+    cell = 2 * max(muzzles) + 24
+    rows = []
+    for sprite, anchor in poses:
+        walk = [place(cell, sprite, anchor, sway) for sway in (0, 3, 5, 0, -5, -3)]
+        reload = [place(cell, sprite, anchor, angle, dx) for angle, dx in ((-10, -2), (-20, -5), (-14, -3), (-5, 0))]
+        rows.append(walk + reload)
+    strip(rows).save(ASSETS / "sprites" / "player.png")
+    (ASSETS / "sprites" / "player.json").write_text(json.dumps({"cell": cell, "muzzle": muzzles}))
+
+
+def blood_pool(cell: int, radius: float, seed: int) -> Image.Image:
+    rng = random.Random(seed)
+    pool = Image.new("RGBA", (cell, cell))
+    d = ImageDraw.Draw(pool)
+    mid = cell / 2
+    for _ in range(14):
+        x, y = mid + rng.uniform(-radius, radius) * 0.7, mid + rng.uniform(-radius, radius) * 0.6
+        r = rng.uniform(0.25, 0.6) * radius
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(96, 8, 12, 215))
+    return pool.filter(ImageFilter.GaussianBlur(1.2))
+
+
+def build_zombies(theme: str) -> dict:
+    art = keyed(RAW / f"zombies_{theme}.jpg")
+    boxes = blobs(art, 16)
+    cells = {}
+    for row, (kind, longest) in enumerate(KINDS.items()):
+        crops = [art.crop(box) for box in boxes[row * 4:row * 4 + 4]]
+        scale = longest / max(max(c.size) for c in crops)
+        sprites = [shrink(c, scale) for c in crops]
+        cell = int(max(max(s.size) for s in sprites) * 1.3) // 2 * 2
+        mid = [(s.width / 2, s.height / 2) for s in sprites]
+        walk = [place(cell, sprites[i], mid[i]) for i in (0, 1, 2, 3, 2, 1)]
+        attack = [place(cell, sprites[0], mid[0], dx=longest * lunge) for lunge in (0, 0.05, 0.11, 0.15, 0.08, 0.03)]
+        death = []
+        for i in range(6):
+            body = ImageEnhance.Brightness(sprites[0]).enhance(1 - i * 0.09)
+            size = 1 - i * 0.025
+            body = body.resize((round(body.width * size), round(body.height * size)))
+            frame = blood_pool(cell, longest * (0.12 + i * 0.07), row * 10 + 1)
+            frame.alpha_composite(place(cell, body, (body.width / 2, body.height / 2), i * 14))
+            death.append(frame)
+        folder = ASSETS / "sprites" / theme
+        folder.mkdir(parents=True, exist_ok=True)
+        strip([walk, attack, death]).save(folder / f"zombie_{kind}.png")
+        cells[kind] = cell
+    return cells
+
+
+def build_objects(theme: str) -> None:
+    art = keyed(RAW / f"objects_{theme}.jpg")
+    boxes = sorted(blobs(art, 4))
+    wall = art.crop(boxes[0])
+    inset = round(wall.width * 0.04)  # lose the outline so neighbouring blocks join
+    wall = wall.crop((inset, inset, wall.width - inset, wall.height - inset))
+    part, brightness = WALL_STYLE[theme]
+    wall = wall.crop((0, 0, round(wall.width * part), round(wall.height * part)))
+    wall = ImageEnhance.Brightness(wall.resize((48, 48), Image.Resampling.LANCZOS)).enhance(brightness)
+    ImageDraw.Draw(wall).rectangle((0, 0, 47, 47), outline=(20, 16, 14, 255))
+    wall.save(ASSETS / "tiles" / f"wall_{theme}.png")
+    for number, box in enumerate(boxes[1:], start=1):
+        prop = art.crop(box)
+        prop.thumbnail((200, 200), Image.Resampling.LANCZOS)
+        outlined(prop).save(ASSETS / "props" / f"{theme}_{number}.png")
+
+
+def build_planks() -> None:
+    art = keyed(RAW / "planks.jpg")
+    for number, box in enumerate(blobs(art, 4)):
+        plank = art.crop(box).resize((104, 15), Image.Resampling.LANCZOS)
+        outlined(plank).save(ASSETS / "sprites" / f"plank_{number}.png")
+
+
+def build_background(theme: str) -> None:
+    art = Image.open(RAW / f"bg_{theme}.jpg").convert("RGB")
+    target = (27 * 48, 15 * 48)
+    scale = max(target[0] / art.width, target[1] / art.height)
+    art = art.resize((round(art.width * scale), round(art.height * scale)), Image.Resampling.LANCZOS)
+    left, top = (art.width - target[0]) // 2, (art.height - target[1]) // 2
+    art = art.crop((left, top, left + target[0], top + target[1]))
+    ImageEnhance.Brightness(art).enhance(0.82).save(ASSETS / "backgrounds" / f"{theme}.jpg", quality=90)
+
+
+def main() -> None:
+    for folder in ("sprites", "tiles", "props", "backgrounds"):
+        (ASSETS / folder).mkdir(parents=True, exist_ok=True)
+    build_player()
+    build_planks()
+    cells = {}
+    for theme in THEMES:
+        build_background(theme)
+        build_objects(theme)
+        cells[theme] = build_zombies(theme)
+    (ASSETS / "sprites" / "zombies.json").write_text(json.dumps(cells))
+
+
+if __name__ == "__main__":
+    main()
