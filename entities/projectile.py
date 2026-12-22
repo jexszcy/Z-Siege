@@ -7,7 +7,8 @@ from systems.weapons import WeaponSpec
 
 
 class Bullet:
-    def __init__(self, pos: Vector2, angle: float, spec: WeaponSpec) -> None:
+    def __init__(self, pos: Vector2, angle: float, spec: WeaponSpec, scale: float = 1.0) -> None:
+        self.scale = scale  # from the gun's stars
         self.pos = Vector2(pos)
         self.velocity = Vector2(math.cos(angle), math.sin(angle)) * spec.speed
         self.spec = spec
@@ -19,7 +20,7 @@ class Bullet:
     def damage(self) -> float:
         """Full inside effective range, falling to half at twice that."""
         excess = max(0.0, self.travelled / self.spec.effective_range - 1.0)
-        return self.spec.damage * max(0.5, 1.0 - 0.5 * excess)
+        return self.spec.damage * self.scale * max(0.5, 1.0 - 0.5 * excess)
 
 
 class Casing:

@@ -5,15 +5,18 @@ from pygame import Vector2
 
 import config
 from systems.world import World
-from ui.widgets import DIM, GOLD, GREEN, RED, WHITE, draw_bar, draw_text
+from ui.camera import HALF, Camera
+from ui.widgets import DIM, GOLD, GREEN, RED, WHITE, draw_bar, draw_stars, draw_text
 
 
 def draw_hud(screen: pygame.Surface, world: World) -> None:
     player = world.player
     gun = player.gun
-    draw_bar(screen, (20, 20, 220, 18), player.hp / config.PLAYER_HP, GREEN if player.hp > 35 else RED)
+    draw_bar(screen, (20, 20, 220, 18), player.hp / player.max_hp, GREEN if player.hp > 35 else RED)
     draw_text(screen, f"{math.ceil(player.hp)}", 24, (130, 30))
-    draw_text(screen, f"${world.money}", 44, (20, 48), GOLD, "topleft")
+    if player.armor > 0:
+        draw_bar(screen, (20, 46, 220, 8), player.armor / config.ARMOR_POINTS, (90, 160, 230))
+    draw_text(screen, f"${world.money}", 44, (20, 62), GOLD, "topleft")
 
     if world.in_wave:
         draw_text(screen, f"Wave {world.wave}", 44, (config.WIDTH // 2, 24))
@@ -28,6 +31,7 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
     reserve = "INF" if gun.reserve is None else str(gun.reserve)
     draw_text(screen, f"{gun.rounds} / {reserve}", 60, corner, RED if gun.rounds == 0 else WHITE, "bottomright")
     draw_text(screen, gun.spec.name, 30, (corner[0], corner[1] - 46), DIM, "bottomright")
+    draw_stars(screen, corner[0] - 320, corner[1] - 56, gun.stars)
     if gun.reloading:
         draw_bar(screen, (corner[0] - 150, corner[1] - 80, 150, 8), 1 - gun.reload_left / gun.reload_total, GOLD)
     elif gun.rounds == 0:
@@ -40,10 +44,26 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
                   color, "bottomleft")
 
 
-def draw_crosshair(screen: pygame.Surface, world: World, mouse: Vector2, offset: Vector2) -> None:
+def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:
+    """Arrows at the screen edge toward off-screen barricades that are being attacked."""
+    for barricade in world.barricades:
+        where = Vector2(barricade.rect.center)
+        if not barricade.alarm or camera.sees(where, 0):
+            continue
+        toward = camera.to_screen(where) - HALF
+        toward *= min((HALF.x - 60) / max(abs(toward.x), 1), (HALF.y - 90) / max(abs(toward.y), 1))
+        tip = HALF + toward
+        forward = toward.normalize()
+        side = Vector2(-forward.y, forward.x)
+        points = [tip + forward * 18, tip - forward * 12 + side * 16, tip - forward * 12 - side * 16]
+        pygame.draw.polygon(screen, RED, points)
+        pygame.draw.polygon(screen, (0, 0, 0), points, 2)
+
+
+def draw_crosshair(screen: pygame.Surface, world: World, mouse: Vector2, camera: Camera) -> None:
     """The gap widens with recoil so the spread is visible."""
     gun = world.player.gun
-    distance = (mouse - offset - world.player.pos).length()
+    distance = (mouse - camera.to_screen(world.player.pos)).length()
     gap = max(5.0, math.tan(math.radians(gun.spec.spread + gun.bloom)) * distance)
     for direction in (Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)):
         start, end = mouse + direction * gap, mouse + direction * (gap + 8)

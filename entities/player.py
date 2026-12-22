@@ -9,11 +9,29 @@ class Player:
         self.pos = Vector2(pos)
         self.angle = 0.0  # radians, 0 = east
         self.hp = config.PLAYER_HP
+        self.armor = 0.0
+        self.levels: dict[str, int] = {}  # shop upgrades bought
         self.guns = [Gun(WEAPONS[0])]
         self.index = 0
         self.walk_time = 0.0
         self.since_hurt = 99.0
         self.flash = 0.0  # muzzle flash seconds left
+
+    @property
+    def max_hp(self) -> float:
+        return config.PLAYER_HP + 25 * self.levels.get("health", 0)
+
+    @property
+    def speed(self) -> float:
+        return config.PLAYER_SPEED * (1 + 0.12 * self.levels.get("speed", 0))
+
+    @property
+    def reload_rate(self) -> float:
+        return 1 / (1 - 0.15 * self.levels.get("reload", 0))
+
+    @property
+    def repair_rate(self) -> float:
+        return 1 + 0.35 * self.levels.get("repair", 0)
 
     @property
     def gun(self) -> Gun:
@@ -30,5 +48,7 @@ class Player:
         return True
 
     def hurt(self, amount: float) -> None:
-        self.hp = max(0.0, self.hp - amount)
+        soaked = min(self.armor, amount * config.ARMOR_SOAK)
+        self.armor -= soaked
+        self.hp = max(0.0, self.hp - (amount - soaked))
         self.since_hurt = 0.0

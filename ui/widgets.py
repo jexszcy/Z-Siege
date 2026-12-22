@@ -1,7 +1,9 @@
+import math
 from functools import lru_cache
 
 import pygame
 
+import config
 from engine import asset_manager as assets
 
 WHITE = (235, 235, 225)
@@ -35,3 +37,15 @@ def shade(screen: pygame.Surface, alpha: int, color: tuple = (0, 0, 0)) -> None:
     layer.fill(color)
     layer.set_alpha(alpha)
     screen.blit(layer, (0, 0))
+
+
+def draw_stars(screen: pygame.Surface, left: float, middle: float, filled: int, size: float = 8) -> None:
+    """A gun's star rating, drawn so it does not depend on a font having the glyph."""
+    for i in range(config.MAX_STARS):
+        cx = left + size + i * size * 2.3
+        points = [
+            (cx + math.sin(k * math.pi / 5) * (size if k % 2 == 0 else size * 0.45),
+             middle - math.cos(k * math.pi / 5) * (size if k % 2 == 0 else size * 0.45))
+            for k in range(10)
+        ]
+        pygame.draw.polygon(screen, GOLD if i < filled else (70, 72, 80), points)

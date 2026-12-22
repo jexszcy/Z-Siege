@@ -9,11 +9,16 @@ plus player.jpg (five gun poses) and planks.jpg.
 
 import json
 import random
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from config import TILE_SIZE, ZOOM  # noqa: E402
+
+TILE = round(TILE_SIZE * ZOOM)
 RAW = ROOT / "art" / "raw"
 ASSETS = ROOT / "assets"
 
@@ -116,8 +121,8 @@ def build_player() -> None:
     unit = art.width / 1344
     poses, muzzles = [], []
     for box in blobs(art, len(GUNS)):
-        sprite = shrink(art.crop(box), PLAYER_SCALE / unit)
-        anchor = (PLAYER_BACK * PLAYER_SCALE + 2, sprite.height / 2)
+        sprite = shrink(art.crop(box), PLAYER_SCALE * ZOOM / unit)
+        anchor = (PLAYER_BACK * PLAYER_SCALE * ZOOM + 2, sprite.height / 2)
         poses.append((sprite, anchor))
         muzzles.append(round(sprite.width - anchor[0] - 2))
     cell = 2 * max(muzzles) + 24
@@ -148,18 +153,18 @@ def build_zombies(theme: str) -> dict:
     cells = {}
     for row, (kind, longest) in enumerate(KINDS.items()):
         crops = [art.crop(box) for box in boxes[row * 4:row * 4 + 4]]
-        scale = longest / max(max(c.size) for c in crops)
+        scale = longest * ZOOM / max(max(c.size) for c in crops)
         sprites = [shrink(c, scale) for c in crops]
         cell = int(max(max(s.size) for s in sprites) * 1.3) // 2 * 2
         mid = [(s.width / 2, s.height / 2) for s in sprites]
         walk = [place(cell, sprites[i], mid[i]) for i in (0, 1, 2, 3, 2, 1)]
-        attack = [place(cell, sprites[0], mid[0], dx=longest * lunge) for lunge in (0, 0.05, 0.11, 0.15, 0.08, 0.03)]
+        attack = [place(cell, sprites[0], mid[0], dx=longest * ZOOM * lunge) for lunge in (0, 0.05, 0.11, 0.15, 0.08, 0.03)]
         death = []
         for i in range(6):
             body = ImageEnhance.Brightness(sprites[0]).enhance(1 - i * 0.09)
             size = 1 - i * 0.025
             body = body.resize((round(body.width * size), round(body.height * size)))
-            frame = blood_pool(cell, longest * (0.12 + i * 0.07), row * 10 + 1)
+            frame = blood_pool(cell, longest * ZOOM * (0.12 + i * 0.07), row * 10 + 1)
             frame.alpha_composite(place(cell, body, (body.width / 2, body.height / 2), i * 14))
             death.append(frame)
         folder = ASSETS / "sprites" / theme
@@ -177,25 +182,25 @@ def build_objects(theme: str) -> None:
     wall = wall.crop((inset, inset, wall.width - inset, wall.height - inset))
     part, brightness = WALL_STYLE[theme]
     wall = wall.crop((0, 0, round(wall.width * part), round(wall.height * part)))
-    wall = ImageEnhance.Brightness(wall.resize((48, 48), Image.Resampling.LANCZOS)).enhance(brightness)
-    ImageDraw.Draw(wall).rectangle((0, 0, 47, 47), outline=(20, 16, 14, 255))
+    wall = ImageEnhance.Brightness(wall.resize((TILE, TILE), Image.Resampling.LANCZOS)).enhance(brightness)
+    ImageDraw.Draw(wall).rectangle((0, 0, TILE - 1, TILE - 1), outline=(20, 16, 14, 255))
     wall.save(ASSETS / "tiles" / f"wall_{theme}.png")
     for number, box in enumerate(boxes[1:], start=1):
         prop = art.crop(box)
-        prop.thumbnail((200, 200), Image.Resampling.LANCZOS)
+        prop.thumbnail((320, 320), Image.Resampling.LANCZOS)
         outlined(prop).save(ASSETS / "props" / f"{theme}_{number}.png")
 
 
 def build_planks() -> None:
     art = keyed(RAW / "planks.jpg")
     for number, box in enumerate(blobs(art, 4)):
-        plank = art.crop(box).resize((104, 15), Image.Resampling.LANCZOS)
+        plank = art.crop(box).resize((round(104 * ZOOM), round(15 * ZOOM)), Image.Resampling.LANCZOS)
         outlined(plank).save(ASSETS / "sprites" / f"plank_{number}.png")
 
 
 def build_background(theme: str) -> None:
     art = Image.open(RAW / f"bg_{theme}.jpg").convert("RGB")
-    target = (27 * 48, 15 * 48)
+    target = (round(1296 * ZOOM), round(720 * ZOOM))
     scale = max(target[0] / art.width, target[1] / art.height)
     art = art.resize((round(art.width * scale), round(art.height * scale)), Image.Resampling.LANCZOS)
     left, top = (art.width - target[0]) // 2, (art.height - target[1]) // 2

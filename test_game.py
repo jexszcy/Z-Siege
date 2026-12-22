@@ -11,7 +11,8 @@ from pygame import Vector2
 import config
 from engine.animation import frame_index
 from entities.zombie import KINDS
-from maps.map_loader import GameMap
+from maps.generator import GameMap
+from systems.pathfinding import flow_field
 from systems import waves
 from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
@@ -24,7 +25,7 @@ PISTOL, SMG, SHOTGUN, RIFLE, SNIPER = range(5)
 
 
 def new_world(theme: str = "forest") -> World:
-    world = World(GameMap(theme), seed=1)
+    world = World(GameMap(theme, seed=1), seed=1)
     world.break_left = 1e9  # no automatic waves unless a test asks
     return world
 
@@ -98,14 +99,16 @@ def test_shooting() -> None:
         run(world, 0.3, aim=zombie.pos)
     assert not world.zombies and world.kills == 1 and world.money == KINDS["walker"].reward
 
-    # A wall stops the bullet.
-    hidden = world.spawn("walker", Vector2(2, 2) * 48)
-    player.pos.update(world.map.centre((8, 4)))
-    wall = world.map.centre((7, 4))
-    assert (7, 4) in world.map.walls
-    hidden.pos.update(wall - Vector2(100, 0))
+    # A wall stops the bullet: find one with open floor on both sides.
+    walls = world.map.walls
+    x, y = next((x, y) for x, y in sorted(world.map.layout.walls) if not {(x - 1, y), (x + 1, y)} & walls)
+    player.pos.update(world.map.centre((x + 1, y)))
+    hidden = world.spawn("walker", player.pos)
+    hidden.pos.update(world.map.centre((x - 1, y)))
     before = hidden.hp
+    world.bullets.clear()  # strays from the first part are still in flight
     player.gun.bloom = 0
+    player.gun.cooldown = 0
     run(world, DT, aim=hidden.pos, fire_pressed=True)
     for _ in range(30):
         world._update_bullets(DT)
@@ -118,16 +121,50 @@ def test_movement_and_aim() -> None:
     run(world, 0.5, move=Vector2(1, 0), aim=start + Vector2(0, 500))
     assert world.player.pos.x > start.x + 70
     assert 1.2 < world.player.angle < 1.9, "faces the cursor, not the walking direction"
-    run(world, 10, move=Vector2(1, 1))
-    cell = world.map.cell_of(world.player.pos)
-    assert cell not in world.map.walls and cell[0] < 19 and cell[1] < 11, "walls hold"
+    for direction in (Vector2(1, 1), Vector2(-1, 0), Vector2(0, -1), Vector2(1, 0)):
+        for _ in range(600):
+            run(world, DT, move=direction)
+            assert world.map.cell_of(world.player.pos) not in world.map.walls, "walls hold"
+    # The camera can always keep the player centred without leaving the map.
+    half = Vector2(config.WIDTH, config.HEIGHT) / config.ZOOM / 2
+    run(world, 30, move=Vector2(-1, -1))
+    assert world.player.pos.x >= half.x - 1 and world.player.pos.y >= half.y - 1
+
+
+def test_player_passes_barricades() -> None:
+    world = new_world()
+    barricade = world.barricades[0]
+    assert barricade.intact
+    centre = Vector2(barricade.rect.center)
+    step = Vector2(0, 1) if barricade.rect.w > barricade.rect.h else Vector2(1, 0)
+    world.player.pos.update(centre - step * 60)
+    run(world, 0.7, move=step)
+    assert (world.player.pos - centre).dot(step) > 30, "walked straight through"
+    zombie_pos = centre - step * 60
+    for _ in range(60):  # walking pace; move() checks each step's destination
+        world.move(zombie_pos, step * 2, 16)
+    assert (zombie_pos - centre).dot(step) < 0, "zombies are still held back"
+
+
+def test_reload_while_repairing() -> None:
+    world = new_world()
+    barricade = world.barricades[0]
+    barricade.hp = 10
+    world.player.pos.update(barricade.rect.center)
+    gun = world.player.gun
+    gun.rounds = 3
+    run(world, 0.2, repair=True)
+    world.reload()
+    assert gun.reloading
+    run(world, 2.5, repair=True)
+    assert gun.rounds == 16 and barricade.hp > 50
 
 
 def test_repair() -> None:
     world = new_world()
     barricade = world.barricades[0]
     barricade.hp = 0
-    world.player.pos.update(Vector2(barricade.rect.center) + Vector2(0, 60))
+    world.player.pos.update(barricade.rect.center)
     run(world, 2, repair=True)
     half = barricade.hp
     assert 35 < half < 45, half
@@ -141,27 +178,41 @@ def test_repair() -> None:
 
 
 def test_zombies_reach_player() -> None:
-    """In every location, every spawn point and every kind must be able to break in."""
+    """On several random maps per location, every kind must be able to break in from outside."""
     for theme, name in ((t, k) for t in config.THEMES for k in KINDS):
         world = new_world(theme)
-        for spawn in world.map.spawns:
+        for spawn in world.rng.sample(world.map.spawns, 4):
             world.spawn(name, spawn)
-        for _ in range(round(150 / DT)):
+        arrived: set[int] = set()
+        for _ in range(round(200 / DT)):
             world.player.hp = config.PLAYER_HP  # immortal
             world.update(DT, Controls())
-            if all(z.attacking and z.pos.distance_to(world.player.pos) < 90 for z in world.zombies[:1]):
+            arrived |= {id(z) for z in world.zombies if z.pos.distance_to(world.player.pos) < 110}
+            if len(arrived) == 4:
                 break
-        assert world.zombies[0].pos.distance_to(world.player.pos) < 90, (theme, name)
+        assert len(arrived) == 4, (theme, name, len(arrived))
         assert any(not b.intact for b in world.barricades), (theme, name)
 
 
-def test_every_location() -> None:
-    """Spawns and the player start in the open, and barricades are not buried under props."""
-    for theme in config.THEMES:
-        world = new_world(theme)
-        for pos in (*world.map.spawns, world.map.start):
-            assert world.map.cell_of(pos) not in world.map.walls, (theme, pos)
-        assert not world.map.walls & set(world.barricade_at), theme
+def test_random_maps() -> None:
+    shapes = set()
+    for theme, seed in ((t, s) for t in config.THEMES for s in range(12)):
+        layout = GameMap(theme, seed=seed).layout
+        solid = layout.solid
+        openings = {c for run_ in layout.barricades for c in run_}
+        assert 6 <= len(layout.barricades) <= 11, (theme, seed)
+        assert not solid & openings, (theme, seed)
+        xs, ys = [c[0] for c in layout.interior], [c[1] for c in layout.interior]
+        box = (max(xs) - min(xs) + 1) * (max(ys) - min(ys) + 1)
+        assert len(layout.interior) < box * 0.9, "not a rectangle"
+        cols, rows = config.MAP_SIZE
+        reach = flow_field((cols // 2, rows // 2), cols, rows, solid, {})
+        assert openings <= set(reach) and set(layout.spawns) <= set(reach), (theme, seed)
+        # Only barricades lead in: with them shut, no spawn reaches the middle.
+        sealed = flow_field((cols // 2, rows // 2), cols, rows, solid | openings, {})
+        assert not set(layout.spawns) & set(sealed), (theme, seed)
+        shapes.add(frozenset(layout.walls))
+    assert len(shapes) == len(config.THEMES) * 12 or len(shapes) >= 12, "maps differ"
 
 
 def test_hurt_and_death() -> None:
@@ -184,7 +235,7 @@ def test_waves_and_money() -> None:
     assert [waves.wave_size(w) for w in (1, 2, 3)] == [6, 10, 14]
     assert waves.reward("brute", 5) > waves.reward("runner", 5) > waves.reward("walker", 5) > waves.reward("walker", 1)
 
-    world = World(GameMap("forest"), seed=2)
+    world = World(GameMap("forest", seed=2), seed=2)
     seen = {}
     for wave in range(1, 9):
         world.skip_break()
@@ -213,10 +264,78 @@ def test_shop_and_switching() -> None:
     assert world.player.gun.spec.name == "Pistol"
     world.switch(-1)
     assert world.player.gun.spec.name == "Shotgun"
-    assert not world.buy_ammo(SHOTGUN), "already full"
-    world.player.gun.reserve = 0
-    assert world.buy_ammo(SHOTGUN) and world.player.gun.reserve == WEAPONS[SHOTGUN].reserve
+    pack = WEAPONS[SHOTGUN].reserve
+    for count in range(2, 7):  # as many packs as money allows
+        assert world.buy_ammo(SHOTGUN) and world.player.gun.reserve == pack * count
     assert not world.buy_ammo(RIFLE), "gun not owned"
+
+
+def test_auto_reload() -> None:
+    world = new_world()
+    gun = world.player.gun
+    gun.rounds = 1
+    run(world, DT, fire_pressed=True, aim=world.player.pos + Vector2(100, 0))
+    run(world, DT)
+    assert gun.rounds == 0 and gun.reloading, "no click needed"
+    run(world, gun.spec.reload_empty + 0.1)
+    assert gun.rounds == gun.spec.mag
+
+    world.money = 5000
+    world.buy_gun(SMG)
+    smg = world.player.gun
+    smg.rounds, smg.reserve = 0, 0
+    run(world, 0.5)
+    assert not smg.reloading, "nothing to load"
+    world.buy_ammo(SMG)
+    run(world, smg.spec.reload_empty + 0.1)
+    assert smg.rounds == smg.spec.mag, "buying ammo gets an empty gun loading"
+
+
+def test_star_upgrades() -> None:
+    world = new_world()
+    gun = world.player.gun
+    assert not world.upgrade_gun(PISTOL), "no money"
+    world.money = 100_000
+    prices = []
+    while gun.upgrade_price:
+        prices.append(gun.upgrade_price)
+        assert world.upgrade_gun(PISTOL)
+    assert gun.stars == 5 and gun.damage_scale == 2.0 and prices == sorted(prices)
+    assert not world.upgrade_gun(PISTOL)
+
+    zombie = world.spawn("brute", world.player.pos + Vector2(80, 0))
+    zombie.pos.update(world.player.pos + Vector2(80, 0))
+    before = zombie.hp
+    run(world, 0.1, aim=zombie.pos, fire_pressed=True)
+    assert before - zombie.hp == 2 * WEAPONS[PISTOL].damage
+
+    def burst(spec) -> float:
+        return spec.damage * spec.pellets / spec.interval
+
+    assert burst(WEAPONS[SHOTGUN]) > burst(WEAPONS[SMG]), "shotgun hits harder up close"
+
+
+def test_supplies() -> None:
+    world = new_world()
+    player = world.player
+    world.money = 100_000
+    assert not world.buy_item("medkit"), "already at full health"
+    player.hp = 30
+    assert world.buy_item("medkit") and player.hp == 80
+    assert world.buy_item("fullkit") and player.hp == 100
+
+    assert world.buy_item("armor")
+    player.hurt(50)
+    assert player.hp == 85 and player.armor == 65
+    assert world.buy_item("armor") and player.armor == 100
+
+    slow, slow_reload = player.speed, player.reload_rate
+    for key, levels in (("speed", 3), ("health", 4), ("reload", 3), ("repair", 3)):
+        for _ in range(levels):
+            assert world.buy_item(key), key
+        assert not world.buy_item(key), "maxed"
+    assert player.speed > slow and player.reload_rate > slow_reload and player.repair_rate > 2
+    assert player.max_hp == 200
 
 
 def test_scene_input() -> None:

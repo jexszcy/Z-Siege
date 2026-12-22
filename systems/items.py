@@ -1,0 +1,52 @@
+"""Things the shop sells besides guns and ammo. Prices live here."""
+
+from dataclasses import dataclass
+
+import config
+from entities.player import Player
+
+
+@dataclass(frozen=True)
+class Item:
+    key: str
+    name: str
+    note: str
+    costs: tuple[int, ...]  # one per level for upgrades
+    upgrade: bool = False
+
+
+ITEMS = (
+    Item("medkit", "Med kit", "Restores 50 health", (200,)),
+    Item("fullkit", "Full med kit", "Health back to full", (450,)),
+    Item("armor", "Armor vest", "100 armor, soaks 70% of damage", (500,)),
+    Item("speed", "Speed boost", "Move 12% faster", (600, 1000, 1600), True),
+    Item("health", "Toughness", "+25 max health", (500, 900, 1400, 2000), True),
+    Item("reload", "Quick hands", "Reload 15% faster", (600, 1000, 1500), True),
+    Item("repair", "Tool belt", "Repair 35% faster", (300, 600, 900), True),
+)
+BY_KEY = {item.key: item for item in ITEMS}
+
+
+def price(item: Item, player: Player) -> int | None:
+    """None when there is nothing to buy: maxed out, or already full."""
+    if item.upgrade:
+        level = player.levels.get(item.key, 0)
+        return item.costs[level] if level < len(item.costs) else None
+    if item.key in ("medkit", "fullkit") and player.hp >= player.max_hp:
+        return None
+    if item.key == "armor" and player.armor >= config.ARMOR_POINTS:
+        return None
+    return item.costs[0]
+
+
+def apply(item: Item, player: Player) -> None:
+    if item.upgrade:
+        player.levels[item.key] = player.levels.get(item.key, 0) + 1
+    if item.key == "medkit":
+        player.hp = min(player.max_hp, player.hp + 50)
+    elif item.key == "fullkit":
+        player.hp = player.max_hp
+    elif item.key == "armor":
+        player.armor = config.ARMOR_POINTS
+    elif item.key == "health":
+        player.hp += 25

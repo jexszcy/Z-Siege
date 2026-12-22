@@ -10,10 +10,10 @@ import config
 from entities.player import Player
 from entities.projectile import Bullet, Casing, Effect
 from entities.zombie import KINDS, Zombie
-from maps.map_loader import Cell, GameMap
-from systems import waves
+from maps.generator import Cell, GameMap
+from systems import items, waves
 from systems.barricades import Barricade
-from systems.pathfinding import flow_field, neighbours
+from systems.pathfinding import flow_search, neighbours
 from systems.weapons import WEAPONS, Gun
 
 
@@ -60,6 +60,8 @@ class World:
         self.repairing: Barricade | None = None
         self._field: dict[Cell, float] = {}
         self._field_timer = 0.0
+        self._field_goal: Cell | None = None
+        self._search = None  # flow field being built, a slice per frame
 
     @property
     def over(self) -> bool:
@@ -72,7 +74,7 @@ class World:
     # -- actions ---------------------------------------------------------
 
     def reload(self) -> None:
-        if not self.repairing and self.player.gun.start_reload():
+        if self.player.gun.start_reload():
             self.events.append("reload")
 
     def switch(self, step: int) -> None:
@@ -93,10 +95,29 @@ class World:
     def buy_ammo(self, index: int) -> bool:
         spec = WEAPONS[index]
         gun = self.player.owned(spec.name)
-        if not gun or gun.reserve is None or gun.reserve >= spec.reserve or self.money < spec.ammo_price:
+        if not gun or gun.reserve is None or self.money < spec.ammo_price:
             return False
         self.money -= spec.ammo_price
-        gun.refill()
+        gun.add_ammo()
+        self.events.append("buy")
+        return True
+
+    def upgrade_gun(self, index: int) -> bool:
+        gun = self.player.owned(WEAPONS[index].name)
+        if not gun or gun.upgrade_price is None or self.money < gun.upgrade_price:
+            return False
+        self.money -= gun.upgrade_price
+        gun.stars += 1
+        self.events.append("buy")
+        return True
+
+    def buy_item(self, key: str) -> bool:
+        item = items.BY_KEY[key]
+        cost = items.price(item, self.player)
+        if cost is None or self.money < cost:
+            return False
+        self.money -= cost
+        items.apply(item, self.player)
         self.events.append("buy")
         return True
 
@@ -117,6 +138,8 @@ class World:
             casing.update(dt)
         for effect in self.effects:
             effect.age += dt
+        for barricade in self.barricades:
+            barricade.alarm = max(0.0, barricade.alarm - dt)
         self.casings = [c for c in self.casings if c.life > 0][-150:]
         self.effects = [e for e in self.effects if e.age < e.life]
 
@@ -132,25 +155,37 @@ class World:
             return
         self.spawn_timer -= dt
         if self.queue and self.spawn_timer <= 0 and len(self.zombies) < config.MAX_ALIVE:
-            self.spawn(self.queue.pop(), self.rng.choice(self.map.spawns))
+            self.spawn(self.queue.pop(), self.spawn_point())
             self.spawn_timer = waves.spawn_interval(self.wave)
         if not self.queue and not self.zombies:
             self.in_wave = False
             self.break_left = config.BREAK_TIME
 
+    def spawn_point(self) -> Vector2:
+        """Out of the player's view, but close enough to arrive soon."""
+        here = self.player.pos
+        half_w, half_h = config.WIDTH / config.ZOOM / 2 + 40, config.HEIGHT / config.ZOOM / 2 + 40
+        hidden = [s for s in self.map.spawns if abs(s.x - here.x) > half_w or abs(s.y - here.y) > half_h]
+        hidden.sort(key=here.distance_squared_to)
+        return self.rng.choice(hidden[:12] or self.map.spawns)
+
     def spawn(self, name: str, pos: Vector2) -> Zombie:
         wave = max(self.wave, 1)
         jitter = Vector2(self.rng.uniform(-10, 10), self.rng.uniform(-10, 10))
-        zombie = Zombie(KINDS[name], pos + jitter, waves.hp_scale(wave), waves.reward(name, wave))
+        kind = KINDS[name]
+        start = pos + jitter
+        if self.blocked(start, kind.radius, start):
+            start = Vector2(pos)  # never begin life wedged in a wall
+        zombie = Zombie(kind, start, waves.hp_scale(wave), waves.reward(name, wave))
         self.zombies.append(zombie)
         return zombie
 
-    def blocked(self, pos: Vector2, radius: float, old: Vector2) -> bool:
-        """Would a circle at pos overlap a wall or barricades it was not already inside?"""
+    def blocked(self, pos: Vector2, radius: float, old: Vector2, planks: bool = True) -> bool:
+        """Would a circle at pos overlap a wall, or (with planks) a barricade it was not already inside?"""
         tile = self.map.tile
         for x in range(int((pos.x - radius) // tile), int((pos.x + radius) // tile) + 1):
             for y in range(int((pos.y - radius) // tile), int((pos.y + radius) // tile) + 1):
-                barricade = self.barricade_at.get((x, y))
+                barricade = self.barricade_at.get((x, y)) if planks else None
                 if (x, y) not in self.map.walls and not (barricade and barricade.intact):
                     continue
                 near = Vector2(min(max(pos.x, x * tile), (x + 1) * tile), min(max(pos.y, y * tile), (y + 1) * tile))
@@ -162,13 +197,18 @@ class World:
                 return True
         return False
 
-    def move(self, pos: Vector2, delta: Vector2, radius: float) -> None:
-        """Move in place, one axis at a time so circles slide along walls."""
+    def move(self, pos: Vector2, delta: Vector2, radius: float, player: bool = False) -> None:
+        """Move in place, one axis at a time so circles slide along walls.
+
+        The player climbs through barricades, and stops half a screen from the map edge
+        so the camera can keep them centred without showing the void.
+        """
         width, height = self.map.cols * self.map.tile, self.map.rows * self.map.tile
+        margins = (config.WIDTH / config.ZOOM / 2, config.HEIGHT / config.ZOOM / 2) if player else (radius, radius)
         for axis, limit in ((0, width), (1, height)):
             target = Vector2(pos)
-            target[axis] = min(max(target[axis] + delta[axis], radius), limit - radius)
-            if not self.blocked(target, radius, pos):
+            target[axis] = min(max(target[axis] + delta[axis], margins[axis]), limit - margins[axis])
+            if not self.blocked(target, radius, pos, planks=not player):
                 pos[axis] = target[axis]
 
     def _update_player(self, dt: float, controls: Controls) -> None:
@@ -176,11 +216,12 @@ class World:
         player.since_hurt += dt
         player.flash = max(0.0, player.flash - dt)
         if player.since_hurt > config.REGEN_DELAY:
-            player.hp = min(config.PLAYER_HP, player.hp + config.REGEN_RATE * dt)
+            player.hp = min(player.max_hp, player.hp + config.REGEN_RATE * dt)
 
         moving = controls.move.length_squared() > 0
         if moving:
-            self.move(player.pos, controls.move.normalize() * config.PLAYER_SPEED * dt, config.PLAYER_RADIUS)
+            self.move(player.pos, controls.move.normalize() * player.speed * dt, config.PLAYER_RADIUS,
+                      player=True)
             player.walk_time += dt
         else:
             player.walk_time = 0.0
@@ -190,12 +231,14 @@ class World:
 
         self.repairing = self.repair_target() if controls.repair else None
         for gun in player.guns:
-            if gun.update(dt) and gun.spec.per_shell:
+            if gun.update(dt, player.reload_rate) and gun.spec.per_shell:
                 self.events.append("shell")
-        if self.repairing:  # both hands are busy
-            player.gun.cancel_reload()
+        # An empty gun reloads by itself as long as there is ammo for it.
+        if not player.gun.rounds and player.gun.start_reload():
+            self.events.append("reload")
+        if self.repairing:  # no shooting while nailing, but a reload carries on
             before = self.repairing.hp
-            self.repairing.repair(dt)
+            self.repairing.repair(dt * player.repair_rate)
             if int(before // 10) != int(self.repairing.hp // 10):
                 self.events.append("repair")
             return
@@ -206,9 +249,9 @@ class World:
             if controls.fire_pressed and not gun.rounds and not gun.reloading:
                 self.events.append("dry")
             return
-        self.bullets += [Bullet(player.pos, player.angle + offset, gun.spec) for offset in offsets]
+        self.bullets += [Bullet(player.pos, player.angle + offset, gun.spec, gun.damage_scale) for offset in offsets]
         self.casings.append(Casing(player.pos + heading(player.angle) * 18, player.angle))
-        self.move(player.pos, heading(player.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS)
+        self.move(player.pos, heading(player.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS, player=True)
         player.flash = config.FLASH_TIME
         self.events.append(gun.spec.name)
 
@@ -253,7 +296,7 @@ class World:
                 self.effects.append(Effect("spark", bullet.pos.lerp(end, wall), 0.15))
             bullet.travelled += bullet.pos.distance_to(end)
             bullet.pos = end
-            if not stopped and wall is None and 0 <= end.x <= width and 0 <= end.y <= height:
+            if not stopped and wall is None and bullet.travelled < 1500 and 0 <= end.x <= width and 0 <= end.y <= height:
                 alive.append(bullet)
         self.bullets = alive
         self.zombies = [z for z in self.zombies if not z.dead]
@@ -293,6 +336,8 @@ class World:
     def _sees_player(self, zombie: Zombie) -> bool:
         """Clear straight walk to the player, wide enough for this body."""
         start, end = zombie.pos, self.player.pos
+        if start.distance_squared_to(end) > 400 * 400:
+            return False  # follow the flow field; long sight checks cost too much
         steps = int(start.distance_to(end) // 12) + 1
         previous = start
         for i in range(1, steps + 1):
@@ -304,13 +349,19 @@ class World:
 
     def _update_zombies(self, dt: float) -> None:
         self._field_timer -= dt
-        if self._field_timer <= 0:
+        goal = self.map.cell_of(self.player.pos)
+        # The search covers the whole map: redo it when the player changes tile, or once a second.
+        if self._search is None and (self._field_timer <= 0 or (goal != self._field_goal and self._field_timer < 0.75)):
             # Stronger barricades are a longer "detour", so zombies favour broken openings.
             extra = {c: b.hp / 10 for c, b in self.barricade_at.items() if b.intact}
-            self._field = flow_field(
-                self.map.cell_of(self.player.pos), self.map.cols, self.map.rows, self.map.walls, extra
-            )
-            self._field_timer = 0.25
+            self._search = flow_search(goal, self.map.cols, self.map.rows, self.map.walls, extra)
+            self._field_goal = goal
+            self._field_timer = 1.0
+
+        if self._search is not None:
+            field = next(self._search)
+            if field is not None:
+                self._field, self._search = field, None
 
         for zombie in self.zombies:
             self._think(zombie, dt)

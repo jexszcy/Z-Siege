@@ -7,10 +7,11 @@ from pygame import Vector2
 import config
 from engine import audio
 from engine.scene_manager import Scene
-from maps.map_loader import GameMap
+from maps.generator import GameMap
 from systems.world import Controls, World
 from ui import shop
-from ui.hud import draw_crosshair, draw_hud
+from ui.camera import Camera
+from ui.hud import draw_alarms, draw_crosshair, draw_hud
 from ui.widgets import GOLD, RED, draw_text, shade
 from ui.world_view import draw_prompt, draw_world, preload
 
@@ -22,9 +23,6 @@ class PlayScene(Scene):
         self.back, self.theme = back, theme
         self.world = World(GameMap(theme))
         preload(theme)
-        # Centre the map in the window.
-        self.offset = Vector2((config.WIDTH - self.world.map.background.get_width()) // 2,
-                              (config.HEIGHT - self.world.map.background.get_height()) // 2)
         self.mouse = Vector2(pygame.mouse.get_pos())
         self.fire_pressed = False
         self.fire_held = False
@@ -86,7 +84,7 @@ class PlayScene(Scene):
             keys = pygame.key.get_pressed()
             self.world.update(dt, Controls(
                 move=Vector2(keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w]),
-                aim=self.mouse - self.offset,
+                aim=Camera(self.world.player.pos).to_world(self.mouse),
                 fire_pressed=self.fire_pressed,
                 fire_held=self.fire_held,
                 repair=keys[pygame.K_e],
@@ -101,11 +99,12 @@ class PlayScene(Scene):
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(not self._playing)
         jitter = Vector2(random.uniform(-1, 1), random.uniform(-1, 1)) * self.shake
-        screen.fill((0, 0, 0))
-        draw_world(screen, self.world, self.offset + jitter)
+        camera = Camera(self.world.player.pos, jitter)
+        draw_world(screen, self.world, camera)
         if self.world.player.since_hurt < 0.3:
             shade(screen, int(90 * (1 - self.world.player.since_hurt / 0.3)), (160, 0, 0))
-        draw_prompt(screen, self.world, self.offset)
+        draw_prompt(screen, self.world, camera)
+        draw_alarms(screen, self.world, camera)
         draw_hud(screen, self.world)
 
         middle = config.WIDTH // 2
@@ -121,4 +120,4 @@ class PlayScene(Scene):
             draw_text(screen, "PAUSED", 100, (middle, 300))
             draw_text(screen, "Esc: resume    Q: quit to title", 36, (middle, 400))
         else:
-            draw_crosshair(screen, self.world, self.mouse, self.offset)
+            draw_crosshair(screen, self.world, self.mouse, camera)

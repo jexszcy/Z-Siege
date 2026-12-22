@@ -4,6 +4,8 @@ import math
 import random
 from dataclasses import dataclass
 
+import config
+
 
 @dataclass(frozen=True)
 class WeaponSpec:
@@ -36,7 +38,7 @@ WEAPONS = (
                1.0, 2.5, 9, 14, 3.0, 300, 0, 6, 1.0, None, 0),
     WeaponSpec("SMG", 600, True, 0.075, 30, 2.1, 2.6, 18, 1, 1400,
                2.0, 1.3, 11, 16, 2.5, 260, 0, 4, 0.6, 180, 150),
-    WeaponSpec("Shotgun", 1100, False, 0.85, 6, 0.5, 0.9, 16, 8, 1200,
+    WeaponSpec("Shotgun", 1100, False, 0.75, 6, 0.5, 0.9, 28, 8, 1200,
                7.0, 2.0, 4, 8, 2.0, 180, 0, 5, 5.0, 36, 200, True),
     WeaponSpec("Assault rifle", 2400, True, 0.1, 30, 2.3, 2.9, 40, 1, 2000,
                0.8, 1.8, 10, 13, 5.0, 520, 1, 9, 1.5, 150, 350),
@@ -54,6 +56,17 @@ class Gun:
         self.bloom = 0.0
         self.reload_left = 0.0
         self.reload_total = 0.0
+        self.stars = 1
+
+    @property
+    def damage_scale(self) -> float:
+        return 1.0 + config.STAR_DAMAGE * (self.stars - 1)
+
+    @property
+    def upgrade_price(self) -> int | None:
+        if self.stars >= config.MAX_STARS:
+            return None
+        return max(300, self.spec.price * 2 // 5) * self.stars
 
     @property
     def reloading(self) -> bool:
@@ -80,14 +93,14 @@ class Gun:
             self.reserve -= wanted
         self.rounds += wanted
 
-    def update(self, dt: float) -> bool:
+    def update(self, dt: float, reload_rate: float = 1.0) -> bool:
         """Advance timers. True when a magazine or shell went in."""
         # Keep the remainder so full-auto holds its true rate at any frame rate.
         self.cooldown = max(self.cooldown - dt, -dt)
         self.bloom = max(0.0, self.bloom - self.spec.recovery * dt)
         if not self.reloading:
             return False
-        self.reload_left -= dt
+        self.reload_left -= dt * reload_rate
         if self.reload_left > 0:
             return False
         self.reload_left = 0.0
@@ -111,5 +124,6 @@ class Gun:
         self.bloom = min(spec.max_bloom, self.bloom + spec.bloom)
         return [math.radians(random.uniform(-spread, spread)) for _ in range(spec.pellets)]
 
-    def refill(self) -> None:
-        self.reserve = self.spec.reserve
+    def add_ammo(self) -> None:
+        """One ammo pack. Carry as many as you can pay for."""
+        self.reserve += self.spec.reserve

@@ -15,6 +15,7 @@ class Barricade:
         rects = [pygame.Rect(x * tile, y * tile, tile, tile) for x, y in cells]
         self.rect = rects[0].unionall(rects[1:])
         self.hp = config.BARRICADE_HP
+        self.alarm = 0.0  # seconds since the last hit still counts as under attack
 
     @property
     def intact(self) -> bool:
@@ -22,6 +23,7 @@ class Barricade:
 
     def damage(self, amount: float) -> None:
         self.hp = max(0.0, self.hp - amount)
+        self.alarm = config.ALARM_TIME
 
     def repair(self, dt: float) -> None:
         self.hp = min(config.BARRICADE_HP, self.hp + config.REPAIR_RATE * dt)

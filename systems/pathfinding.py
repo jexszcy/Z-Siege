@@ -1,6 +1,7 @@
 """Dijkstra flow field: one search from the player serves every zombie."""
 
 import heapq
+from collections.abc import Iterator
 
 Cell = tuple[int, int]
 
@@ -12,10 +13,16 @@ def neighbours(cell: Cell, cols: int, rows: int):
             yield nx, ny
 
 
-def flow_field(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[Cell, float]) -> dict[Cell, float]:
-    """Cost from every reachable cell to goal. extra = penalty for entering a cell (barricades)."""
+def flow_search(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[Cell, float],
+                chunk: int = 700) -> Iterator[dict[Cell, float] | None]:
+    """Search a slice per step so a big map never stalls one frame.
+
+    Yields None while working, then the finished cost from every reachable cell to goal.
+    extra = penalty for entering a cell (barricades).
+    """
     cost = {goal: 0.0}
     queue = [(0.0, goal)]
+    done = 0
     while queue:
         total, cell = heapq.heappop(queue)
         if total > cost[cell]:
@@ -25,4 +32,12 @@ def flow_field(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[C
             if nxt not in walls and step < cost.get(nxt, float("inf")):
                 cost[nxt] = step
                 heapq.heappush(queue, (step, nxt))
-    return cost
+        done += 1
+        if done % chunk == 0:
+            yield None
+    yield cost
+
+
+def flow_field(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[Cell, float]) -> dict[Cell, float]:
+    """The whole search at once (map generation and tests)."""
+    return next(result for result in flow_search(goal, cols, rows, walls, extra) if result is not None)

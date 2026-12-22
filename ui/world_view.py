@@ -2,7 +2,7 @@
 
 import math
 import random
-from functools import cache
+from functools import cache, lru_cache
 
 import pygame
 from pygame import Vector2
@@ -14,10 +14,12 @@ from entities.zombie import KINDS, Zombie
 from systems.barricades import Barricade
 from systems.weapons import WEAPONS
 from systems.world import World, heading
+from ui.camera import Camera
 from ui.widgets import GREEN, RED, draw_bar, draw_text
 
 GUN_ROWS = {spec.name: row for row, spec in enumerate(WEAPONS)}
-ANGLE_STEP = 6  # degrees; limits the rotation cache
+ANGLE_STEP = 8  # degrees; limits the rotation cache
+ZOOM = config.ZOOM
 
 
 def blit_turned(screen: pygame.Surface, sheet: str, size: int, row: int, col: int, angle: float,
@@ -68,64 +70,69 @@ def preload(theme: str) -> None:
         assets.image(f"sprites/plank_{i}.png")
 
 
-def draw_world(screen: pygame.Surface, world: World, offset: Vector2) -> None:
+def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
     theme = world.map.theme
-    screen.blit(world.map.background, offset)
+    corner = -camera.to_screen(Vector2())
+    screen.blit(world.map.background, (0, 0), pygame.Rect((round(corner.x), round(corner.y)), screen.get_size()))
 
     for effect in world.effects:
-        if effect.kind == "corpse":
+        if effect.kind == "corpse" and camera.sees(effect.pos):
             sheet, cell = zombie_art(theme, effect.data)
             fade = min(255, int((effect.life - effect.age) / 2 * 255))
             blit_turned(screen, sheet, cell, 2, frame_index(effect.age, 12, 6, loop=False),
-                        effect.angle, effect.pos + offset, fade)
+                        effect.angle, camera.to_screen(effect.pos), fade)
 
     for casing in world.casings:
-        tip = Vector2(5, 0).rotate(casing.angle)
-        pygame.draw.line(screen, (230, 184, 74), casing.pos + offset - tip / 2, casing.pos + offset + tip / 2, 3)
+        tip = Vector2(5 * ZOOM, 0).rotate(casing.angle)
+        pos = camera.to_screen(casing.pos)
+        pygame.draw.line(screen, (230, 184, 74), pos - tip / 2, pos + tip / 2, 4)
 
     for index, barricade in enumerate(world.barricades):
-        _draw_barricade(screen, barricade, index, offset, barricade is world.repairing)
+        if camera.sees(Vector2(barricade.rect.center), 160):
+            _draw_barricade(screen, barricade, index, camera, barricade is world.repairing)
 
     for zombie in world.zombies:
+        if not camera.sees(zombie.pos, 120):
+            continue
         row, col = zombie_frame(zombie)
-        pos = zombie.pos + offset
-        radius = int(zombie.kind.radius)
+        pos = camera.to_screen(zombie.pos)
+        radius = int(zombie.kind.radius * ZOOM)
         screen.blit(_shadow(radius), _shadow(radius).get_rect(center=pos))
         sheet, cell = zombie_art(theme, zombie.kind.name)
         blit_turned(screen, sheet, cell, row, col, zombie.angle, pos)
         if zombie.hp < zombie.max_hp:
-            draw_bar(screen, (pos.x - radius, pos.y - radius - 18, radius * 2, 4), zombie.hp / zombie.max_hp, RED)
+            draw_bar(screen, (pos.x - radius, pos.y - radius - 26, radius * 2, 5), zombie.hp / zombie.max_hp, RED)
 
-    _draw_player(screen, world, offset)
+    _draw_player(screen, world, camera)
 
     for bullet in world.bullets:
         if bullet.travelled > 16:
-            tail = bullet.velocity.normalize() * min(70.0, bullet.travelled - 8)
-            head = bullet.pos + offset
-            pygame.draw.line(screen, (255, 150, 40), head - tail, head, 5)
-            pygame.draw.line(screen, (255, 250, 200), head - tail * 0.6, head, 2)
+            tail = bullet.velocity.normalize() * min(70.0, bullet.travelled - 8) * ZOOM
+            head = camera.to_screen(bullet.pos)
+            pygame.draw.line(screen, (255, 150, 40), head - tail, head, 6)
+            pygame.draw.line(screen, (255, 250, 200), head - tail * 0.6, head, 3)
 
     for effect in world.effects:
-        pos = effect.pos + offset
+        pos = camera.to_screen(effect.pos)
         if effect.kind == "blood":
             for spread in (-0.6, -0.2, 0.15, 0.5):
-                end = pos + heading(effect.angle + spread) * (10 + effect.age * 130)
-                pygame.draw.circle(screen, (140, 14, 20), end, 4)
+                end = pos + heading(effect.angle + spread) * (10 + effect.age * 130) * ZOOM
+                pygame.draw.circle(screen, (140, 14, 20), end, 6)
         elif effect.kind == "spark":
             for i in range(6):
-                pygame.draw.line(screen, (255, 210, 110), pos + heading(i) * 3,
-                                 pos + heading(i) * (8 + effect.age * 60), 2)
+                pygame.draw.line(screen, (255, 210, 110), pos + heading(i) * 4,
+                                 pos + heading(i) * (8 + effect.age * 60) * ZOOM, 3)
         elif effect.kind == "splinter":
             for spread in (-0.9, -0.3, 0.4, 1.0):
-                start = pos + heading(effect.angle + math.pi + spread) * (6 + effect.age * 80)
-                pygame.draw.line(screen, (170, 122, 70), start, start + heading(spread * 3) * 8, 3)
+                begin = pos + heading(effect.angle + math.pi + spread) * (6 + effect.age * 80) * ZOOM
+                pygame.draw.line(screen, (170, 122, 70), begin, begin + heading(spread * 3) * 12, 4)
         elif effect.kind == "blast":
-            radius = 95 * effect.age / effect.life + 8
-            pygame.draw.circle(screen, (200, 230, 80), pos, radius, 6)
-            pygame.draw.circle(screen, (240, 250, 170), pos, radius * 0.5, 3)
+            radius = (95 * effect.age / effect.life + 8) * ZOOM
+            pygame.draw.circle(screen, (200, 230, 80), pos, radius, 8)
+            pygame.draw.circle(screen, (240, 250, 170), pos, radius * 0.5, 4)
 
 
-def _draw_player(screen: pygame.Surface, world: World, offset: Vector2) -> None:
+def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:
     player = world.player
     gun = player.gun
     row = GUN_ROWS[gun.spec.name]
@@ -135,57 +142,69 @@ def _draw_player(screen: pygame.Surface, world: World, offset: Vector2) -> None:
     else:
         col = frame_index(player.walk_time, 12, 6)
 
-    pos = player.pos + offset
-    screen.blit(_shadow(18), _shadow(18).get_rect(center=pos))
-    kick = heading(player.angle) * -(3 + min(5, gun.spec.recoil_push)) * (player.flash / config.FLASH_TIME)
+    pos = camera.to_screen(player.pos)
+    screen.blit(_shadow(27), _shadow(27).get_rect(center=pos))
+    kick = heading(player.angle) * -(3 + min(5, gun.spec.recoil_push)) * ZOOM * (player.flash / config.FLASH_TIME)
     blit_turned(screen, "sprites/player.png", art["cell"], row, col, player.angle, pos + kick)
 
     if player.flash <= 0:
         return
     muzzle = pos + kick + heading(player.angle) * art["muzzle"][row]
-    screen.blit(_glow(90), _glow(90).get_rect(center=muzzle), special_flags=pygame.BLEND_ADD)
+    screen.blit(_glow(135), _glow(135).get_rect(center=muzzle), special_flags=pygame.BLEND_ADD)
     side = heading(player.angle + math.pi / 2)
-    length = random.uniform(24, 34)
+    length = random.uniform(24, 34) * ZOOM
     for scale, color in ((1.0, (255, 140, 30)), (0.6, (255, 232, 130))):
         forward = heading(player.angle) * length * scale
-        pygame.draw.polygon(screen, color, [muzzle + side * 9 * scale, muzzle + forward, muzzle - side * 9 * scale,
+        pygame.draw.polygon(screen, color, [muzzle + side * 13 * scale, muzzle + forward, muzzle - side * 13 * scale,
                                             muzzle - forward * 0.2])
-    pygame.draw.circle(screen, (255, 252, 220), muzzle, 5)
+    pygame.draw.circle(screen, (255, 252, 220), muzzle, 7)
 
 
-def _draw_barricade(screen: pygame.Surface, barricade: Barricade, index: int, offset: Vector2,
-                    repairing: bool) -> None:
-    """Planks come off one at a time, and go back on from one end as they are nailed."""
-    rect = barricade.rect.move(offset)
-    flat = rect.width >= rect.height  # opening in a horizontal wall
-    ratio = barricade.hp / config.BARRICADE_HP
-    rng = random.Random(index)
-    length, depth = max(rect.size), min(rect.size)
-    # Drawn horizontally in its own surface, then turned for side walls.
-    layer = pygame.Surface((length + 24, depth + 16), pygame.SRCALPHA)
+@lru_cache(maxsize=128)
+def _plank(index: int, length: int) -> pygame.Surface:
+    image = assets.image(f"sprites/plank_{index}.png")
+    return pygame.transform.smoothscale(image, (length, image.get_height()))
+
+
+@lru_cache(maxsize=256)
+def _barricade_surface(seed: int, width: int, depth: int, ratio: float) -> pygame.Surface:
+    """Planks drawn horizontally. They come off one at a time and go back on from one end."""
+    rng = random.Random(seed)
+    layer = pygame.Surface((width + 36, depth + 24), pygame.SRCALPHA)
     for i in range(config.PLANKS):
-        plank = assets.image(f"sprites/plank_{i % 4}.png")
-        plank = pygame.transform.rotate(plank, rng.uniform(-6, 6))
-        place = plank.get_rect(center=(layer.get_width() / 2, 12 + i * (depth - 8) / (config.PLANKS - 1)))
+        plank = pygame.transform.rotate(_plank(i % 4, width + 12), rng.uniform(-5, 5))
+        place = plank.get_rect(center=(layer.get_width() / 2, 18 + i * (depth - 12) / (config.PLANKS - 1)))
         amount = min(1.0, max(0.0, ratio * config.PLANKS - i))
         if amount >= 1:
             layer.blit(plank, place)
             continue
         # Splintered stubs stay nailed to the frame.
-        for x in (0, plank.get_width() - 14):
-            layer.blit(plank, (place.x + x, place.y), (x, 0, 14, plank.get_height()))
+        for x in (0, plank.get_width() - 21):
+            layer.blit(plank, (place.x + x, place.y), (x, 0, 21, plank.get_height()))
         if amount > 0:
             layer.blit(plank, place.topleft, (0, 0, int(plank.get_width() * amount), plank.get_height()))
-    if not flat:
+    return layer
+
+
+def _screen_rect(rect: pygame.Rect, camera: Camera) -> pygame.Rect:
+    return pygame.Rect(camera.to_screen(Vector2(rect.topleft)), (round(rect.w * ZOOM), round(rect.h * ZOOM)))
+
+
+def _draw_barricade(screen: pygame.Surface, barricade: Barricade, index: int, camera: Camera,
+                    repairing: bool) -> None:
+    rect = _screen_rect(barricade.rect, camera)
+    ratio = barricade.hp / config.BARRICADE_HP
+    layer = _barricade_surface(index, max(rect.size), min(rect.size), round(ratio, 2))
+    if rect.width < rect.height:
         layer = pygame.transform.rotate(layer, 90)
     screen.blit(layer, layer.get_rect(center=rect.center))
     if ratio < 1:
-        draw_bar(screen, (rect.centerx - 32, rect.top - 12, 64, 6), ratio, GREEN if repairing else RED)
+        draw_bar(screen, (rect.centerx - 40, rect.top - 14, 80, 8), ratio, GREEN if repairing else RED)
 
 
-def draw_prompt(screen: pygame.Surface, world: World, offset: Vector2) -> None:
+def draw_prompt(screen: pygame.Surface, world: World, camera: Camera) -> None:
     target = world.repair_target()
     if target:
         label = "Nailing planks..." if target is world.repairing else "Hold E to repair"
-        rect = target.rect.move(offset)
-        draw_text(screen, label, 30, (rect.centerx, rect.bottom + 20))
+        below = camera.to_screen(world.player.pos) + Vector2(0, 70)
+        draw_text(screen, label, 34, (below.x, below.y))

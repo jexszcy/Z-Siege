@@ -24,7 +24,7 @@ def sheet(name: str, size: int) -> list[list[pygame.Surface]]:
     ]
 
 
-@lru_cache(maxsize=900)
+@lru_cache(maxsize=500)
 def rotated(name: str, size: int, row: int, col: int, degrees: int) -> pygame.Surface:
     """A sheet frame turned clockwise on screen. Callers quantize degrees so this caches well."""
     return pygame.transform.rotate(sheet(name, size)[row][col], -degrees)

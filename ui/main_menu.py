@@ -83,7 +83,7 @@ class TitleScene(Scene):
             draw_text(screen, config.THEMES[theme], 30, (rect.centerx, rect.bottom + 22), WHITE if chosen else DIM)
         for i, (walker, kind) in enumerate(zip(self.walkers, KINDS.values())):
             x = middle + (i * 2 - 3) * 110
-            big = pygame.transform.smoothscale_by(walker.frame, 1.2)
+            big = pygame.transform.smoothscale_by(walker.frame, 0.8)
             screen.blit(big, big.get_rect(center=(x, 465)))
             draw_text(screen, kind.name.title(), 26, (x, 546), DIM)
         for i, line in enumerate(HELP):
