@@ -1,0 +1,52 @@
+# Guntroller
+
+Top-down 2D zombie survival for Windows. Design: `SPEC.md`.
+
+    .\.venv\Scripts\python.exe test_game.py     # tests
+    .\build.ps1                                 # dist\Guntroller\Guntroller.exe
+
+## Point of view (art)
+
+The game is seen from **straight above**. Every creature (survivors, zombies, special zombies, bosses)
+is drawn as a camera directly overhead would see it, facing right:
+
+- top of the head and the back only; no face in profile, no chest, no side of the body
+- roughly mirror-symmetrical top to bottom: a shoulder and arm on each side of the head
+- legs straight back, mostly hidden under the torso; never a side-view running pose
+
+Look at every new sheet against these three points before using it.
+
+All art comes from Google Flow. Never draw or composite new art in code; `tools/build_art.py` only
+cuts, sizes and animates the pictures in `art/raw/`. Generate only in the game's Flow project:
+https://flow.google.com/project/96e81bb1-9cc8-4126-be72-5e4699878b02
+
+## Branches and releases
+
+- `main`: releases only. Every push to `main` is a release with a new version. No work is committed
+  on it directly.
+- `staging`: finished features are merged here and conflicts fixed.
+- `feature/<name>`: one per feature asked for, branched from `main`. Commit as often as needed.
+  Keep it until its work has been pushed to `staging`.
+
+**Push a feature** (when the user asks):
+
+1. `git switch staging` (pull first once there is a remote)
+2. `git merge --squash feature/<name>`, fix conflicts, run the tests, commit: **one commit per feature**
+3. `git push origin staging`
+4. Only after that push succeeded, delete the branch: `git branch -D feature/<name>`, and
+   `git push origin --delete feature/<name>` if it was on the remote. This deletion is pre-approved.
+
+**Release** (when the user asks to take `staging` to `main`):
+
+1. On `staging`, bump `VERSION` in `version.py` and add a `CHANGELOG.md` entry that summarises every
+   change since the last release. Commit as `Release vX.Y.Z`.
+2. `git switch main`, `git merge --no-ff staging -m "Release vX.Y.Z"`, `git push origin main`
+3. `.\release.ps1` (tests, build, zip, GitHub release with the changelog entry)
+4. `git switch staging`, `git merge --ff-only main`, `git push origin staging`
+
+Versions are MAJOR.MINOR.PATCH: patch for fixes, minor for features, major when saves break. The
+first release is v1.0.0. The bump happens once per release, not per feature or per commit.
+
+**First time, when the GitHub repository exists:** set `REPO = "owner/name"` in `version.py` (on a
+feature branch), add the remote, push `main` and `staging`. The repository's releases must be public,
+or installed games cannot see updates.
