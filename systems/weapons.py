@@ -143,7 +143,7 @@ class Gun:
             self.start_reload()
         return True
 
-    def fire(self, pressed: bool, held: bool, moving: bool) -> list[float] | None:
+    def fire(self, pressed: bool, held: bool, moving: bool, rng=random) -> list[float] | None:
         """Pellet angle offsets in radians if a shot leaves the barrel, else None."""
         if not (pressed or (held and self.spec.auto)) or self.cooldown > 0 or not self.rounds:
             return None
@@ -156,7 +156,7 @@ class Gun:
         self.rounds -= 1
         self.cooldown = max(self.cooldown, -spec.interval) + spec.interval
         self.bloom = min(spec.max_bloom, self.bloom + spec.bloom)
-        return [math.radians(random.uniform(-spread, spread)) for _ in range(spec.pellets)]
+        return [math.radians(rng.uniform(-spread, spread)) for _ in range(spec.pellets)]
 
     def add_ammo(self) -> None:
         """One ammo pack. Carry as many as you can pay for."""

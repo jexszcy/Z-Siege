@@ -14,14 +14,14 @@ def neighbours(cell: Cell, cols: int, rows: int):
 
 
 def flow_search(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[Cell, float],
-                chunk: int = 700) -> Iterator[dict[Cell, float] | None]:
+                chunk: int = 700, also: tuple = ()) -> Iterator[dict[Cell, float] | None]:
     """Search a slice per step so a big map never stalls one frame.
 
     Yields None while working, then the finished cost from every reachable cell to goal.
-    extra = penalty for entering a cell (barricades).
+    extra = penalty for entering a cell (barricades). also = more goals: the cost is to the nearest.
     """
-    cost = {goal: 0.0}
-    queue = [(0.0, goal)]
+    cost = {cell: 0.0 for cell in (goal, *also)}
+    queue = sorted((0.0, cell) for cell in cost)
     done = 0
     while queue:
         total, cell = heapq.heappop(queue)

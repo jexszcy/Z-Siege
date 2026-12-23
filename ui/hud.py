@@ -134,7 +134,8 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
     _slots(screen, world)
     _throwable(screen, world)
     _boss_bar(screen, world)
-    draw_text(screen, "B shop    Esc pause    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
+    escape = "menu" if len(world.players) > 1 else "pause"
+    draw_text(screen, f"B shop    Esc {escape}    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
 
 
 def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:

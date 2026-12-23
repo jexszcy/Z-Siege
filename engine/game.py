@@ -30,11 +30,12 @@ class Game:
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     pygame.display.toggle_fullscreen()
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_m:
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_m and not self.scenes.scene.typing:
                     audio.toggle_mute()
                 else:
                     self.scenes.scene.handle(event)
             self.scenes.update(dt)
             self.scenes.scene.draw(self.screen)
             pygame.display.flip()
+        self.scenes.scene.close()
         pygame.quit()

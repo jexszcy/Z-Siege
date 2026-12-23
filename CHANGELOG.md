@@ -10,4 +10,5 @@ First release.
 - Special zombies, and a boss every ten waves that summons its own kind and rages when hurt.
 - Pistols, shotgun, SMG, rifles, flamethrower and rocket launcher; grenades, mines, molotovs and razor wire.
 - Survivors with their own traits, bought with dog tags earned by lasting waves.
+- Online co-op for up to four: create a room, share its code, survive together.
 - The game tells you when a new version is out and can update itself.

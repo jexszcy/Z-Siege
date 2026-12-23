@@ -10,6 +10,7 @@ from entities.zombie import KINDS
 from systems import updates
 from systems.characters import BY_NAME
 from systems.profile import Profile
+from ui.coop_menu import CoopScene
 from ui.game_scene import PlayScene
 from ui.roster import RosterScene
 from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, button, draw_text, plate
@@ -21,6 +22,7 @@ HELP = (
     "Wheel / 1-9: gun   B: shop   G: throw or lay   F: switch   X: pick up wire   E: repair   Space: wave",
 )
 SURVIVORS = pygame.Rect(config.WIDTH - 296, 22, 276, 44)
+COOP = pygame.Rect(20, 22, 200, 44)
 CARD = (228, 128)
 # a little life on each location card: (effect, x, y as a share of the card, phase)
 TEASERS = {
@@ -68,12 +70,17 @@ class TitleScene(Scene):
     def _survivors(self) -> None:
         self.next = RosterScene(back=TitleScene)
 
+    def _coop(self) -> None:
+        self.next = CoopScene(back=TitleScene)
+
     def handle(self, event: pygame.event.Event) -> None:
         if updates.current.pending:
             update_prompt.handle(updates.current, event)
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_RETURN:
                 self._play()
+            elif event.key == pygame.K_o:
+                self._coop()
             elif event.key == pygame.K_c:
                 self._survivors()
             elif event.key in (pygame.K_LEFT, pygame.K_a):
@@ -83,6 +90,8 @@ class TitleScene(Scene):
             elif 0 <= event.key - pygame.K_1 < len(self.themes):
                 self._select(event.key - pygame.K_1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if COOP.collidepoint(event.pos):
+                self._coop()
             if SURVIVORS.collidepoint(event.pos):
                 self._survivors()
             for i in range(len(self.themes)):
@@ -103,6 +112,7 @@ class TitleScene(Scene):
         draw_text(screen, config.TITLE.upper(), 112, (middle, 92), (222, 76, 60), face="title")
         draw_text(screen, "Choose where to survive: click a place, or arrows and Enter", 28, (middle, 176), DIM)
         mouse = pygame.mouse.get_pos()
+        button(screen, COOP, "Co-op  (O)", "plain", mouse)
         button(screen, SURVIVORS, f"{BY_NAME[self.profile.chosen].name}  (C)", "plain", mouse)
         draw_text(screen, f"{self.profile.tags} dog tags", 22, (SURVIVORS.centerx, SURVIVORS.bottom + 18), AMBER)
         for i, (theme, thumb) in enumerate(zip(self.themes, self.thumbs)):

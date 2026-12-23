@@ -1,4 +1,7 @@
 import random
+import subprocess
+import sys
+import time
 """Run: python test_game.py"""
 
 import os
@@ -19,12 +22,14 @@ from engine.animation import frame_index
 from entities.zombie import KINDS
 from maps.generator import GameMap
 from systems.pathfinding import flow_field
-from systems import bosses, characters, throwables, updates, waves
+from systems import bosses, characters, coop, throwables, updates, waves, zerotier
 from systems.profile import Profile
 from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
 from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
+from ui.coop_menu import CoopScene
+from ui.coop_scene import CoopPlayScene
 from ui.minimap import RECT, ZOMBIES, MiniMap
 from ui import overlays
 from ui.ambient import Ambient
@@ -1072,6 +1077,227 @@ def test_update_package() -> None:
 
 def test_changelog_has_this_version() -> None:
     assert f"## v{version.VERSION} " in Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def team_world(seed: int = 5) -> World:
+    return World(GameMap("forest", seed=seed), seed=seed, team=("survivor", "gunslinger"))
+
+
+def test_coop_world() -> None:
+    world = team_world()
+    world.break_left = 1e9
+    one, two = world.players
+    assert one.money == two.money == config.START_MONEY and two.gun.spec.key == "magnum"
+
+    zombie = world.spawn("walker", two.pos + Vector2(120, 0))
+    near = zombie.pos.distance_to(two.pos)
+    world.update(DT, Controls(), Controls())
+    assert zombie.pos.distance_to(two.pos) < near, "goes for whoever is closest"
+    world.damage_zombie(zombie, 1e9)
+    assert one.money == two.money > config.START_MONEY, "a kill pays the team"
+    world.zombies.clear()
+
+    two.hp = 0.0
+    assert not world.over and world.standing() == [one]
+    one.money = two.money = bag = 5000
+    world.act(1, "buy_throwable", "frag")
+    assert two.money == bag, "the fallen cannot shop"
+    world.act(0, "buy_throwable", "frag")
+    assert one.money < bag and one.throwables["frag"] and world.player is one
+    world.break_left = 0.0
+    world.update(DT, Controls(), Controls())
+    assert two.hp == two.max_hp, "the next wave gets the fallen back up"
+
+    world.leave(1)
+    world.in_wave, world.break_left = False, 0.0
+    world.update(DT, Controls(), Controls())
+    assert two.hp == 0, "whoever left stays gone"
+    one.hp = 0.0
+    assert world.over
+
+
+def busy_turns(count: int) -> list:
+    """Two players running about, shooting and shopping: the same list every time."""
+    rng = random.Random(11)
+    turns = []
+    for turn in range(count):
+        inputs = []
+        for who in range(2):
+            keys = coop.idle() | {"move": [rng.choice((-1, 0, 1)), rng.choice((-1, 0, 1))],
+                                  "aim": [rng.uniform(0, 4000), rng.uniform(0, 3000)],
+                                  "fire": rng.random() < 0.3, "held": rng.random() < 0.6}
+            if turn % 90 == 5 + who:
+                keys["acts"] = [["skip_break"], ["buy_throwable", "frag"], ["buy_gun", 4]]
+            if turn % 70 == 40:
+                keys["acts"] = [["throw", keys["aim"]], ["switch", 1]]
+            inputs.append(keys)
+        turns.append(inputs)
+    return turns
+
+
+def replay(count: int) -> int:
+    world = team_world()
+    world.players[0].money = world.players[1].money = 5000
+    world.players[0].hp = world.players[1].hp = 1e9  # keep them in the fight for the whole tape
+    for inputs in busy_turns(count):
+        coop.apply(world, inputs)
+    assert world.wave and world.kills + len(world.zombies), "nothing happened, nothing was tested"
+    return world.checksum()
+
+
+def test_coop_is_deterministic() -> None:
+    """Another process, with other hash seeds and a used-up global random, must agree to the last bit."""
+    random.seed()
+    here = replay(900)
+    code = "import random, pygame, test_game; random.random(); pygame.init(); " \
+           "pygame.display.set_mode((8, 8)); print(test_game.replay(900))"
+    there = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env=os.environ | {"PYTHONHASHSEED": "7"}, cwd=Path(__file__).parent)
+    assert int(there.stdout.split()[-1]) == here, "the two machines would fall out of step"
+
+
+def test_coop_rejects_nonsense() -> None:
+    good = coop.clean(coop.idle() | {"acts": [["buy_item", "medkit"], ["throw", [1, 2]]]})
+    assert good["acts"] == [["buy_item", "medkit"], ["throw", [1, 2]]]
+    for bad in ({"acts": [["leave", 0]]}, {"acts": [["buy_gun", 99]]}, {"acts": [["buy_gun", -1]]},
+                {"acts": [["reload"]] * 17}, {"aim": [float("nan"), 0]}, {"aim": "xy"}, {"move": [1]}):
+        try:
+            coop.clean(coop.idle() | bad)
+        except coop.BAD:
+            continue
+        raise AssertionError(f"accepted {bad}")
+    assert coop.parse_code(" 1a2b3c4d5e-k7qf2m ") == ("1a2b3c4d5e", "K7QF2M")
+    assert coop.parse_code(coop.join_code("0a0b0c0d0e", coop.new_secret()))
+    assert not coop.parse_code("hello") and not coop.parse_code("1a2b3c4d5e-000000")
+
+
+def until(ready, *steps) -> None:
+    deadline = time.monotonic() + 15
+    while not ready():
+        assert time.monotonic() < deadline, "timed out"
+        for step in steps:
+            step()
+        time.sleep(0.005)
+
+
+def test_coop_over_sockets() -> None:
+    """A real host and guest on this PC, from the code to a disconnect."""
+    screen = pygame.display.get_surface()
+    host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=0)
+    intruder = coop.Client("127.0.0.1", "WRONG2", "survivor", port=host.port)
+    until(lambda: intruder.error, host.poll, intruder.poll)
+    assert intruder.error == "Wrong code" and host.characters == ["survivor"]
+
+    guest = coop.Client("127.0.0.1", "K7QF2M", "juggernaut", port=host.port)
+    heard = []
+    until(lambda: heard, host.poll, lambda: heard.extend(guest.poll()))
+    assert coop.room(heard[0]) == {"theme": "forest", "characters": ["survivor", "juggernaut"], "you": 1}
+
+    start = host.start()
+    got = []
+    until(lambda: got, lambda: got.extend(guest.poll()))
+    ours = CoopPlayScene(TitleScene, host, start)
+    theirs = CoopPlayScene(TitleScene, guest, coop.room(got[0]), got[1:])
+    assert ours.world.local == 0 and theirs.world.local == 1
+    theirs.act("skip_break")
+    for frame in range(240):
+        theirs.fire_pressed = frame % 20 == 0
+        ours.update(coop.TICK)
+        theirs.update(coop.TICK)
+        time.sleep(0.002)
+    until(lambda: theirs.turns == 0 and not theirs.session.poll(), lambda: None)
+    assert ours.world.wave == 1, "the guest's key press reached the host"
+    theirs.update(0.0)
+    assert not theirs.lost, theirs.lost
+    assert theirs.world.checksum() == ours.world.checksum(), "both see the same fight"
+    for scene in (ours, theirs):
+        scene.draw(screen)
+        scene.shop_open = True
+        scene.draw(screen)
+        scene.shop_open, scene.paused = False, True
+        scene.draw(screen)
+        scene.paused = False
+
+    theirs.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    theirs.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    assert not theirs.paused, "Esc opens and closes the menu"
+    theirs.world.players[0].hp = theirs.world.players[1].hp = 0.0
+    theirs.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    assert theirs.next and theirs.session.closed, "leaving from the death screen closes the link"
+    until(lambda: ours.world.players[1].gone, lambda: ours.update(coop.TICK))
+    ours.session.close()
+
+
+def test_coop_menu() -> None:
+    screen = pygame.display.get_surface()
+    saved = zerotier.ready
+    zerotier.ready = lambda: False
+    try:
+        menu = CoopScene(TitleScene)
+        until(lambda: menu.state == "setup", lambda: menu.update(DT))
+        for state in ("working", "setup", "menu", "code", "lobby", "error"):
+            menu.state = state
+            menu.draw(screen)
+        menu.host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=0)
+        menu.code, menu.state = "0a0b0c0d0e-K7QF2M", "lobby"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0))
+        menu.draw(screen)
+        assert menu.host.theme == "highway"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        assert isinstance(menu.next, CoopPlayScene)
+        menu.next.session.close()
+    finally:
+        zerotier.ready = saved
+
+
+def test_zerotier_addresses_and_setup() -> None:
+    assert zerotier.NETWORK == "ffba08ba08000000" and len(zerotier.NETWORK) == 16
+    assert zerotier.host_address("89e92ceee5") == "fcf7:ba08:ba89:e92c:eee5::1"
+    script = zerotier.setup_script(Path("C:/Users/O'Brien/zerotier.token"), Path("C:/Games/My Game/Guntroller.exe"))
+    assert '"' not in script, "it travels inside double quotes"
+    assert "O''Brien" in script and "-Program 'C:" in script and "Get-AuthenticodeSignature" in script
+    calls = []
+    saved = zerotier.api
+    zerotier.api = lambda method, path: calls.append((method, path)) or {
+        "address": "89e92ceee5", "assignedAddresses": ["x/40"]}
+    try:
+        assert zerotier.ready() and zerotier.join() == "89e92ceee5"
+        zerotier.leave()
+    finally:
+        zerotier.api = saved
+    assert ("POST", f"/network/{zerotier.NETWORK}") in calls and calls[-1][0] == "DELETE"
+
+
+def test_zerotier_errors() -> None:
+    """A key only administrators can read must not hide what really went wrong, and a busy
+    service is waited for."""
+    folder = Path(tempfile.mkdtemp())
+    (folder / "token").write_text("k")
+    (folder / "authtoken.secret").mkdir()  # reading a folder fails like reading a locked file
+    saved = zerotier.user_token, zerotier._service_folder, zerotier._direct.open, zerotier.api
+    zerotier.user_token, zerotier._service_folder = lambda: folder / "token", lambda: folder
+
+    def busy(*args, **kwargs):
+        raise TimeoutError("timed out")
+
+    zerotier._direct.open = busy
+    try:
+        try:
+            zerotier.api("GET", "/status")
+        except OSError as error:
+            assert isinstance(error, TimeoutError), error
+        answers = iter([TimeoutError(), {}, {"assignedAddresses": ["x"]}, {"address": "89e92ceee5"}])
+
+        def slow(method, path):
+            answer = next(answers)
+            if isinstance(answer, OSError):
+                raise answer
+            return answer
+
+        zerotier.api = slow
+        assert zerotier.join() == "89e92ceee5"
+    finally:
+        zerotier.user_token, zerotier._service_folder, zerotier._direct.open, zerotier.api = saved
 
 
 def main() -> None:

@@ -2,6 +2,7 @@
 
 import math
 import random
+import zlib
 from dataclasses import dataclass, field
 
 from pygame import Vector2
@@ -39,12 +40,29 @@ def segment_hit(start: Vector2, end: Vector2, centre: Vector2, radius: float) ->
 
 
 class World:
-    def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor") -> None:
+    """One player, or a co-op team running the same simulation on every machine.
+
+    self.player is whoever the code is acting for right now: the one taking an action, or the one a
+    zombie is after. Between calls it is the player at this keyboard.
+    """
+
+    ACTIONS = ("reload", "switch", "buy_gun", "buy_ammo", "upgrade_gun", "buy_item", "buy_throwable",
+               "pick_up", "cycle_throwable", "throw", "skip_break")
+    PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
+
+    def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
+                 team: tuple = ()) -> None:
         self.map = game_map
         self.rng = random.Random(seed)
-        self.player = Player(game_map.start)
-        self.character = characters.BY_NAME[character]
-        characters.equip(self.character, self.player)
+        self.players = []
+        for key, place in zip(team or (character,), self.PLACES):
+            player = Player(game_map.start + Vector2(place))
+            player.character = characters.BY_NAME[key]
+            player.money = config.START_MONEY
+            characters.equip(player.character, player)
+            self.players.append(player)
+        self.local = 0  # which of them is at this keyboard
+        self.player = self.players[0]
         self.barricades = [Barricade(cells) for cells in game_map.barricade_cells]
         self.barricade_at: dict[Cell, Barricade] = {c: b for b in self.barricades for c in b.cells}
         self.zombies: list[Zombie] = []
@@ -59,7 +77,6 @@ class World:
         self.boss_due: bosses.Boss | None = None  # waiting for the wave to thin out
         self.born: list[Zombie] = []  # joins after this step, so the blow that made them cannot hit them
         self.events: list[str] = []  # sound cues, drained by the scene each frame
-        self.money = config.START_MONEY
         self.kills = 0
         self.wave = 0
         self.wave_time = 0.0  # seconds into the current wave
@@ -67,15 +84,58 @@ class World:
         self.break_left = config.FIRST_BREAK
         self.queue: list[str] = []
         self.spawn_timer = 0.0
-        self.repairing: Barricade | None = None
         self._field: dict[Cell, float] = {}
         self._field_timer = 0.0
-        self._field_goal: Cell | None = None
+        self._field_goal: tuple = ()
         self._search = None  # flow field being built, a slice per frame
 
     @property
     def over(self) -> bool:
-        return self.player.hp <= 0
+        return not self.standing()
+
+    def standing(self) -> list[Player]:
+        return [p for p in self.players if p.hp > 0]
+
+    @property
+    def money(self) -> int:
+        return self.player.money
+
+    @money.setter
+    def money(self, value: int) -> None:
+        self.player.money = value
+
+    @property
+    def character(self) -> characters.Character:
+        return self.player.character
+
+    @character.setter
+    def character(self, value: characters.Character) -> None:
+        self.player.character = value
+
+    @property
+    def repairing(self) -> Barricade | None:
+        return self.player.repairing
+
+    @repairing.setter
+    def repairing(self, value: Barricade | None) -> None:
+        self.player.repairing = value
+
+    def act(self, who: int, name: str, *args) -> None:
+        """Do one of the things a player can press a key for. The dead only watch."""
+        viewer, self.player = self.player, self.players[who]
+        if name in self.ACTIONS and self.player.hp > 0:
+            getattr(self, name)(*args)
+        self.player = viewer
+
+    def leave(self, who: int) -> None:
+        self.players[who].gone, self.players[who].hp = True, 0.0
+
+    def checksum(self) -> int:
+        """Equal on every machine while they agree on what happened."""
+        state = (self.wave, self.kills, self.rng.getstate()[1][-4:], self.rng.getstate()[1][0],
+                 [(p.pos.x, p.pos.y, p.hp, p.money) for p in self.players],
+                 [(z.pos.x, z.pos.y, z.hp) for z in self.zombies])
+        return zlib.crc32(repr(state).encode())
 
     @property
     def remaining(self) -> int:
@@ -148,7 +208,8 @@ class World:
 
     def owned_count(self, key: str) -> int:
         """In the bag, plus wire that is out on the ground and can be taken back."""
-        return self.player.throwables.get(key, 0) + (len(self.laid()) if key == "wire" else 0)
+        mine = sum(1 for t in self.laid() if t.owner is self.player) if key == "wire" else 0
+        return self.player.throwables.get(key, 0) + mine
 
     def wire_near(self) -> Thrown | None:
         reach = throwables.BY_KEY["wire"].radius + config.PLAYER_RADIUS
@@ -189,7 +250,9 @@ class World:
             return False
         player.throwables[key] -= 1
         if key == "wire":
-            self.thrown.append(Thrown(key, player.pos, player.pos, 0.0, 0.0))
+            wire = Thrown(key, player.pos, player.pos, 0.0, 0.0)
+            wire.owner = player
+            self.thrown.append(wire)
             self.events.append("arm")
         elif key == "mine":
             self.thrown.append(Thrown(key, player.pos, player.pos, 0.0, 0.0))
@@ -213,11 +276,15 @@ class World:
 
     # -- simulation ------------------------------------------------------
 
-    def update(self, dt: float, controls: Controls) -> None:
+    def update(self, dt: float, *controls: Controls) -> None:
+        """One Controls per player, in the order of self.players."""
         if self.over:
             return
+        viewer = self.player
         self._update_waves(dt)
-        self._update_player(dt, controls)
+        for self.player, wanted in zip(self.players, controls):
+            if self.player.hp > 0:
+                self._update_player(dt, wanted)
         self._update_bullets(dt)
         self._update_thrown(dt)
         self._update_pools(dt)
@@ -234,6 +301,7 @@ class World:
             barricade.alarm = max(0.0, barricade.alarm - dt)
         self.casings = [c for c in self.casings if c.life > 0][-150:]
         self.effects = [e for e in self.effects if e.age < e.life]
+        self.player = viewer
 
     def _update_waves(self, dt: float) -> None:
         if not self.in_wave:
@@ -244,9 +312,11 @@ class World:
                 self.queue = waves.composition(self.wave, self.rng)
                 self.spawn_timer = 0.0
                 self.wave_time = 0.0
-                self.player.hp = self.player.max_hp  # every wave starts fresh
                 self.boss_due = bosses.for_wave(self.wave)
-                characters.restock(self.character, self.player)
+                for player in self.players:
+                    if not player.gone:  # every wave starts fresh, and gets the fallen back up
+                        player.hp = player.max_hp
+                        characters.restock(player.character, player)
                 self.events.append("wave")
             return
         self.wave_time += dt
@@ -261,7 +331,8 @@ class World:
                 return
             self.tags += waves.tags(self.wave)
             self.pools.clear()
-            self.money += waves.clear_bonus(self.wave)
+            for player in self.players:
+                player.money += waves.clear_bonus(self.wave)
             self.bolts.clear()
             self.events.append("buy")
             self.in_wave = False
@@ -269,10 +340,12 @@ class World:
 
     def spawn_point(self) -> Vector2:
         """Anywhere outside the walls, as long as the player cannot see it appear."""
-        here = self.player.pos
-        zoom = config.ZOOM / self.player.view
-        half_w, half_h = config.WIDTH / zoom / 2 + 40, config.HEIGHT / zoom / 2 + 40
-        hidden = [s for s in self.map.spawns if abs(s.x - here.x) > half_w or abs(s.y - here.y) > half_h]
+        def seen(spot: Vector2, player: Player) -> bool:
+            zoom = config.ZOOM / player.view
+            return (abs(spot.x - player.pos.x) <= config.WIDTH / zoom / 2 + 40
+                    and abs(spot.y - player.pos.y) <= config.HEIGHT / zoom / 2 + 40)
+
+        hidden = [s for s in self.map.spawns if not any(seen(s, p) for p in self.standing())]
         return self.rng.choice(hidden or self.map.spawns)
 
     def _make(self, name: str, pos: Vector2, jitter: float = 0.0) -> Zombie:
@@ -378,7 +451,7 @@ class World:
             return
 
         gun = player.gun
-        offsets = gun.fire(controls.fire_pressed, controls.fire_held, moving)
+        offsets = gun.fire(controls.fire_pressed, controls.fire_held, moving, self.rng)
         if offsets is None:
             if controls.fire_pressed and not gun.rounds and not gun.reloading:
                 self.events.append("dry")
@@ -486,7 +559,8 @@ class World:
             return
         zombie.dead = True
         self.kills += 1
-        self.money += zombie.reward
+        for player in self.players:  # a team does not squabble over who got the last shot
+            player.money += zombie.reward
         self.effects.append(Effect("corpse", zombie.pos, 8.0, zombie.angle, zombie.kind.name))
         self.events.append("die")
         if zombie.kind.splits_into:
@@ -506,7 +580,7 @@ class World:
 
     def _drop(self, pos: Vector2) -> None:
         """Leave supplies where the player can actually walk to them."""
-        needs_ammo = any(g.reserve is not None for g in self.player.guns)
+        needs_ammo = any(g.reserve is not None for p in self.standing() for g in p.guns)
         kind = "ammo" if needs_ammo and self.rng.random() < 0.65 else "med"
         width, height = self.map.cols * self.map.tile, self.map.rows * self.map.tile
         half_w, half_h = self._edge()
@@ -523,8 +597,9 @@ class World:
         hurt = kind.blast_damage * source.damage / kind.damage  # grows with the wave like its bite
         self.effects.append(Effect("blast", source.pos, 0.35))
         self.events.append("explode")
-        if self.player.pos.distance_to(source.pos) <= kind.blast_radius:
-            self.player.hurt(hurt)
+        for player in self.standing():
+            if player.pos.distance_to(source.pos) <= kind.blast_radius:
+                player.hurt(hurt)
         for barricade in self.barricades:
             if barricade.distance_to(source.pos) <= kind.blast_radius:
                 barricade.damage(hurt)
@@ -602,9 +677,11 @@ class World:
                         self.damage_zombie(zombie, pool.damage * dt)
             else:
                 pool.tick -= dt
-                if pool.tick <= 0 and self.player.pos.distance_to(pool.pos) <= pool.radius:
+                inside = [p for p in self.standing() if p.pos.distance_to(pool.pos) <= pool.radius]
+                if pool.tick <= 0 and inside:
                     pool.tick = 0.5
-                    self.player.hurt(pool.damage * 0.5)
+                    for player in inside:
+                        player.hurt(pool.damage * 0.5)
                     self.events.append("hurt")
             if pool.life > 0:
                 alive.append(pool)
@@ -704,9 +781,10 @@ class World:
         radius = self._slam_radius(zombie)
         self.effects.append(Effect("slam", zombie.pos, 0.35, data=str(radius)))
         self.events.append("slam")
-        if self.player.pos.distance_to(zombie.pos) <= radius + config.PLAYER_RADIUS:
-            self.player.hurt(zombie.damage * 1.2)
-            self.events.append("hurt")
+        for player in self.standing():
+            if player.pos.distance_to(zombie.pos) <= radius + config.PLAYER_RADIUS:
+                player.hurt(zombie.damage * 1.2)
+                self.events.append("hurt")
         for barricade in self.barricades:
             if barricade.distance_to(zombie.pos) <= radius:
                 barricade.damage(zombie.damage * 2)
@@ -746,12 +824,15 @@ class World:
 
     def _update_zombies(self, dt: float) -> None:
         self._field_timer -= dt
-        goal = self.map.cell_of(self.player.pos)
+        hunted = self.standing()
+        if not hunted:
+            return
+        goal = tuple(self.map.cell_of(p.pos) for p in hunted)  # one field leads to the nearest of them
         # The search covers the whole map: redo it when the player changes tile, or once a second.
         if self._search is None and (self._field_timer <= 0 or (goal != self._field_goal and self._field_timer < 0.75)):
             # Stronger barricades are a longer "detour", so zombies favour broken openings.
             extra = {c: b.hp / 10 for c, b in self.barricade_at.items() if b.intact}
-            self._search = flow_search(goal, self.map.cols, self.map.rows, self.map.walls, extra)
+            self._search = flow_search(goal[0], self.map.cols, self.map.rows, self.map.walls, extra, also=goal[1:])
             self._field_goal = goal
             self._field_timer = 1.0
 
@@ -765,6 +846,10 @@ class World:
                 zombie.burn -= dt
                 self.damage_zombie(zombie, zombie.burn_dps * dt)
             if not zombie.dead:
+                alive = self.standing()
+                if not alive:
+                    break
+                self.player = min(alive, key=lambda p: p.pos.distance_squared_to(zombie.pos))  # its prey
                 self._think(zombie, dt)
         self._separate()
         self.zombies = [z for z in self.zombies if not z.dead]
@@ -978,8 +1063,10 @@ class World:
         for bolt in self.bolts:
             end = bolt.pos + bolt.velocity * dt
             bolt.life -= dt
-            if segment_hit(bolt.pos, end, self.player.pos, config.PLAYER_RADIUS + 5) is not None:
-                self.player.hurt(bolt.damage)
+            struck = next((p for p in self.standing()
+                           if segment_hit(bolt.pos, end, p.pos, config.PLAYER_RADIUS + 5) is not None), None)
+            if struck:
+                struck.hurt(bolt.damage)
                 self.events.append("hurt")
             elif self.wall_fraction(bolt.pos, end) is None and bolt.life > 0:
                 bolt.pos = end
@@ -990,7 +1077,12 @@ class World:
         alive = []
         for pickup in self.pickups:
             pickup.life -= dt
-            if pickup.pos.distance_to(self.player.pos) <= config.PICKUP_REACH and self._collect(pickup):
+            taken = False
+            for self.player in self.standing():
+                if pickup.pos.distance_to(self.player.pos) <= config.PICKUP_REACH and self._collect(pickup):
+                    taken = True
+                    break
+            if taken:
                 continue
             if pickup.life > 0:
                 alive.append(pickup)

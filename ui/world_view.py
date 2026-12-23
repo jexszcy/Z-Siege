@@ -129,7 +129,11 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
         if camera.sees(zombie.pos, 120):
             _draw_zombie(screen, theme, zombie, camera, min(3, waves.tier(max(world.wave, 1))))
 
-    _draw_player(screen, world, camera)
+    viewer = world.player
+    for player in world.standing() or [viewer]:
+        world.player = player
+        _draw_player(screen, world, camera)
+    world.player = viewer
     _draw_airborne(screen, world, camera)
 
     for bolt in world.bolts:

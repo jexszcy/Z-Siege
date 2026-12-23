@@ -3,6 +3,7 @@
 Click selects, double-click buys. Arrow keys and Enter do the same from the keyboard.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pygame
@@ -112,8 +113,9 @@ def quote(world: World, offer: Offer) -> Quote:
 
 
 class ShopView:
-    def __init__(self, world: World) -> None:
+    def __init__(self, world: World, act: Callable | None = None) -> None:
         self.world = world
+        self.act = act or (lambda name, *args: world.act(world.local, name, *args))  # co-op sends it instead
         self.selected = Offer("gun", 0)
         self._last_click: tuple[Offer | None, int] = (None, -10_000)
         self._bought: tuple[Offer | None, int, int] = (None, -10_000, 0)  # offer, time, price
@@ -164,15 +166,15 @@ class ShopView:
             self.world.events.append("deny")
             return False
         if offer.kind == "item":
-            self.world.buy_item(items.ITEMS[offer.index].key)
+            self.act("buy_item", items.ITEMS[offer.index].key)
         elif offer.kind == "throwable":
-            self.world.buy_throwable(throwables.THROWABLES[offer.index].key)
+            self.act("buy_throwable", throwables.THROWABLES[offer.index].key)
         elif offer.kind == "ammo":
-            self.world.buy_ammo(offer.index)
+            self.act("buy_ammo", offer.index)
         elif self.world.player.owned(WEAPONS[offer.index].name):
-            self.world.upgrade_gun(offer.index)
+            self.act("upgrade_gun", offer.index)
         else:
-            self.world.buy_gun(offer.index)
+            self.act("buy_gun", offer.index)
         self._bought = (offer, now, deal.price)
         return True
 

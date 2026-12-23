@@ -23,6 +23,12 @@ All art comes from Google Flow. Never draw or composite new art in code; `tools/
 cuts, sizes and animates the pictures in `art/raw/`. Generate only in the game's Flow project:
 https://flow.google.com/project/96e81bb1-9cc8-4126-be72-5e4699878b02
 
+## Co-op
+
+Every machine runs the same simulation and only key presses travel, so simulation code must be
+deterministic: randomness only from `World.rng`, no wall clock, no iteration over sets of strings.
+Player actions go through `World.act`. `test_coop_is_deterministic` guards this.
+
 ## Branches and releases
 
 - `main`: releases only. Every push to `main` is a release with a new version. No work is committed

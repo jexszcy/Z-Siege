@@ -23,18 +23,19 @@ SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, 
 
 
 class PlayScene(Scene):
-    def __init__(self, back: Callable[[], Scene], theme: str) -> None:
+    def __init__(self, back: Callable[[], Scene], theme: str, world: World | None = None) -> None:
         self.back, self.theme = back, theme
         self.profile = Profile.load()
-        self.world = World(GameMap(theme), character=self.profile.chosen)
+        self.world = world or World(GameMap(theme), character=self.profile.chosen)
         self.banked = 0  # this run's tags already saved
-        preload(theme, self.world.character.key)
+        for player in self.world.players:
+            preload(theme, player.character.key)
         self.minimap = MiniMap(self.world)
         self.mouse = Vector2(pygame.mouse.get_pos())
         self.fire_pressed = False
         self.fire_held = False
         self.shop_open = False
-        self.shop = ShopView(self.world)
+        self.shop = ShopView(self.world, self.act)
         self.quit_armed = False
         self.paused = False
         self.shake = 0.0
@@ -51,13 +52,21 @@ class PlayScene(Scene):
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.fire_held = False
         elif event.type == pygame.MOUSEWHEEL and self._playing and event.y:
-            self.world.switch(-1 if event.y > 0 else 1)
+            self.act("switch", -1 if event.y > 0 else 1)
         elif event.type == pygame.WINDOWFOCUSLOST and self._playing:
             self.paused, self.fire_held = True, False
 
     @property
     def _playing(self) -> bool:
         return not (self.paused or self.shop_open or self.world.over)
+
+    def act(self, name: str, *args) -> None:
+        self.world.act(self.world.local, name, *args)
+
+    def _eye(self):
+        """Who the camera follows: you, or a teammate still standing once you are down."""
+        standing = self.world.standing()
+        return self.world.player if self.world.player.hp > 0 or not standing else standing[0]
 
     def _resume(self) -> None:
         self.paused = self.quit_armed = False
@@ -68,6 +77,9 @@ class PlayScene(Scene):
             self.next = self.back()
         self.quit_armed = True
 
+    def _to_title(self) -> None:
+        self.next = self.back()
+
     def _restart(self) -> None:
         self.next = PlayScene(self.back, self.theme)
 
@@ -76,7 +88,7 @@ class PlayScene(Scene):
             if key == pygame.K_RETURN:
                 self._restart()
             elif key == pygame.K_ESCAPE:
-                self.next = self.back()
+                self._to_title()
         elif key == pygame.K_b and not self.paused:
             self.shop_open = not self.shop_open
             self.fire_held = False
@@ -93,17 +105,18 @@ class PlayScene(Scene):
             if key == pygame.K_q:
                 self._quit()
         elif key == pygame.K_SPACE:
-            self.world.skip_break()
+            self.act("skip_break")
         elif key == pygame.K_g:
-            self.world.throw(Camera(self.world.player.pos, view=self.view).to_world(self.mouse))
+            aim = Camera(self._eye().pos, view=self.view).to_world(self.mouse)
+            self.act("throw", [aim.x, aim.y])
         elif key == pygame.K_f:
-            self.world.cycle_throwable()
+            self.act("cycle_throwable")
         elif key == pygame.K_x:
-            self.world.pick_up()
+            self.act("pick_up")
         else:
             slot = 9 if key == pygame.K_0 else key - pygame.K_1
             if 0 <= slot < len(self.world.player.guns):
-                self.world.switch(slot - self.world.player.index)
+                self.act("switch", slot - self.world.player.index)
 
     def _click(self, event: pygame.event.Event) -> None:
         self.mouse.update(event.pos)
@@ -112,7 +125,7 @@ class PlayScene(Scene):
             if left and overlays.AGAIN.collidepoint(event.pos):
                 self._restart()
             elif left and overlays.TITLE.collidepoint(event.pos):
-                self.next = self.back()
+                self._to_title()
         elif self.shop_open:
             if left:
                 self.shop_open = self.shop.click(event.pos, pygame.time.get_ticks())
@@ -124,23 +137,31 @@ class PlayScene(Scene):
         elif left:
             self.fire_pressed = self.fire_held = True
         elif event.button == 3:
-            self.world.reload()
+            self.act("reload")
+
+    def _controls(self) -> Controls:
+        keys = pygame.key.get_pressed()
+        return Controls(
+            move=Vector2(keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w]),
+            aim=Camera(self._eye().pos, view=self.view).to_world(self.mouse),
+            fire_pressed=self.fire_pressed,
+            fire_held=self.fire_held,
+            repair=keys[pygame.K_e],
+        )
 
     def update(self, dt: float) -> None:
         if self._playing:
-            keys = pygame.key.get_pressed()
-            self.world.update(dt, Controls(
-                move=Vector2(keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w]),
-                aim=Camera(self.world.player.pos, view=self.view).to_world(self.mouse),
-                fire_pressed=self.fire_pressed,
-                fire_held=self.fire_held,
-                repair=keys[pygame.K_e],
-            ))
+            self.world.update(dt, self._controls())
+        self.fire_pressed = False
+        self._after(dt)
+
+    def _after(self, dt: float) -> None:
+        """What follows the simulation: saving, the camera, the noise."""
+        if self._playing:
             self.shake *= max(0.0, 1 - 12 * dt)
         if self.world.tags > self.banked:  # saved as each wave clears, so closing the window loses nothing
             self.profile.bank(self.world.tags - self.banked)
             self.banked = self.world.tags
-        self.fire_pressed = False
         self.view += (self.world.player.view - self.view) * min(1.0, 8 * dt)
         if abs(self.view - self.world.player.view) < 0.005:
             self.view = self.world.player.view
@@ -152,7 +173,7 @@ class PlayScene(Scene):
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(not self._playing)
         jitter = Vector2(random.uniform(-1, 1), random.uniform(-1, 1)) * self.shake
-        camera = Camera(self.world.player.pos, jitter, self.view)
+        camera = Camera(self._eye().pos, jitter, self.view)
         if self.view == 1.0:
             draw_world(screen, self.world, camera)
         else:  # draw wider than the window, then shrink it to fit
@@ -170,11 +191,17 @@ class PlayScene(Scene):
             self.minimap.draw(screen, self.world)
 
         if self.world.over:
-            overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme],
-                                self.world.tags, self.profile.tags)
+            self._death(screen)
         elif self.shop_open:
             self.shop.draw(screen, self.mouse, pygame.time.get_ticks())
         elif self.paused:
-            overlays.draw_pause(screen, self.mouse, self.quit_armed)
+            self._pause_screen(screen)
         else:
             draw_crosshair(screen, self.world, self.mouse, camera)
+
+    def _death(self, screen: pygame.Surface) -> None:
+        overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme],
+                            self.world.tags, self.profile.tags)
+
+    def _pause_screen(self, screen: pygame.Surface) -> None:
+        overlays.draw_pause(screen, self.mouse, self.quit_armed)

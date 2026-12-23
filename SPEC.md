@@ -1,6 +1,6 @@
 # Guntroller
 
-Top-down 2D zombie survival for Windows. Plays offline, CPU only. Replaces the earlier tower defense
+Top-down 2D zombie survival for Windows. Plays offline alone or online with friends, CPU only. Replaces the earlier tower defense
 spec (see git history), which was not the intended game.
 
 ## Commands
@@ -12,6 +12,20 @@ spec (see git history), which was not the intended game.
 Pictures were generated with Google Flow and are kept in `art/raw/`; `tools/build_art.py` cuts them
 into game assets; `tools/draw_art.py` draws the few that were not generated (fire, grave, skeleton, the
 three equipment icons). Maps are generated at run time by `maps/generator.py`, audio from `tools/make_sounds.py`.
+
+## Co-op
+
+Up to four players, online. One creates a room: their PC is the server. They share a code, pick the
+map, everyone picks a survivor they own, and the creator starts.
+
+- Networking is ZeroTier, set up by the game on first use (download from zerotier.com, signature
+  check, silent install, firewall rule, one permission prompt). Rooms use an ad-hoc ZeroTier network,
+  so there is no account and no server to run. Code = host's ZeroTier node ID + a six letter secret.
+- The host sends numbered turns holding everyone's keys; every machine runs the same simulation from
+  the same seed (`systems/coop.py`). Checksums end the game if a machine drifts.
+- Every kill and wave bonus pays every player. A fallen player gets up at the next wave; the run ends
+  when all are down. Nothing pauses; menus and the shop leave you standing still.
+- Not built: same Wi-Fi discovery, Bluetooth.
 
 ## Updates
 

@@ -72,6 +72,10 @@ class MiniMap:
         view.center = self.point(world.player.pos)
         pygame.draw.rect(screen, (110, 120, 140), view, 1)
 
+        for mate in world.standing():
+            if mate is not world.player:
+                pygame.draw.circle(screen, (80, 255, 160), self.point(mate.pos), 4)
+
         here, angle = self.point(world.player.pos), world.player.angle
         arrow = [here + heading(angle) * 7, here + heading(angle + 2.5) * 5, here + heading(angle - 2.5) * 5]
         pygame.draw.polygon(screen, (80, 200, 255), arrow)

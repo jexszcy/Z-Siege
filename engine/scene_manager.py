@@ -3,6 +3,10 @@ import pygame
 
 class Scene:
     next: "Scene | None" = None  # set this to change scenes
+    typing = False  # letters are text, not shortcuts
+
+    def close(self) -> None:
+        """The window is closing."""
 
     def handle(self, event: pygame.event.Event) -> None: ...
 
