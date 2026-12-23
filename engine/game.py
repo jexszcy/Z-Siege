@@ -2,6 +2,7 @@ import pygame
 
 import config
 from engine import audio
+from systems import updates
 from engine.scene_manager import SceneManager
 from ui.main_menu import TitleScene
 
@@ -17,6 +18,7 @@ class Game:
         pygame.display.set_caption(config.TITLE)
         self.clock = pygame.time.Clock()
         audio.start_music()
+        updates.current.check()
         self.scenes = SceneManager(TitleScene())
 
     def run(self) -> None:
@@ -28,11 +30,12 @@ class Game:
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     pygame.display.toggle_fullscreen()
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_m:
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_m and not self.scenes.scene.typing:
                     audio.toggle_mute()
                 else:
                     self.scenes.scene.handle(event)
             self.scenes.update(dt)
             self.scenes.scene.draw(self.screen)
             pygame.display.flip()
-        pygame.quit()
+        pygame.quit()  # the window goes at once; leaving a room can take a few seconds more
+        self.scenes.scene.close()

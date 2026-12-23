@@ -1,7 +1,41 @@
 # Guntroller
 
-Top-down 2D zombie survival for Windows. Offline, CPU only. Replaces the earlier tower defense
+Top-down 2D zombie survival for Windows. Plays offline alone or online with friends, CPU only. Replaces the earlier tower defense
 spec (see git history), which was not the intended game.
+
+## Before, during and after a run
+
+- **Briefing.** A run opens on what it is for: the job, what to collect and how. Alone, Enter or a
+  click starts it; in co-op the world waits 8 s.
+- **Boss introduction.** The first time a boss is on a screen, the game drops to a fifth of its
+  speed for 5 s under a banner with its picture, name and tricks.
+- **Quest complete.** The remaining zombies burst one by one in slow motion, then time, kills, money
+  and dog tags count up.
+- **Best scores.** Kept in `scores.db` (SQLite) beside the save, never sent anywhere. Survival ranks
+  by wave, quests by time.
+
+## Co-op lobby
+
+Everyone sets a name, previews their survivor (only ones they own) and sees the chosen map and mode.
+Start needs every guest to be ready, then counts down from three.
+
+## Quest mode
+
+Chosen next to the place (title screen or co-op lobby), with a difficulty: peaceful, contagious or
+deadly. No waves: each place has one job, on a much larger map, with zombies trickling in, hordes
+every half minute or so, and nastier kinds once the job is 80 % done.
+
+| Place | Job | Peaceful / contagious / deadly |
+|---|---|---|
+| Forest | Rescue survivors: they follow (5 at most) to a safe room no zombie can enter. | 10 / 20 / 50 |
+| Highway | Carry cans of fuel (5 at most) to the helicopter. | 10 / 20 / 50 |
+| Hospital | Find syringes and cure the sick, who bite anyone without one. Some syringes lie in the yard. | 10 / 20 / 50 |
+| Graveyard | Find the gate of a maze. | few / some / all dead ends |
+| Warehouse | Bosses, in a compound about three times the survival size. | 1 then 1 / 2 then 2 / all eight, twice |
+
+Finishing pays 60 / 150 / 400 dog tags. In co-op a fallen player gets up after 20 s next to a team
+mate, and what they carried is put down where they fell. Called-up zombies (boss hordes,
+skeletons) pay a fifth of the usual and rarely drop supplies.
 
 ## Commands
 
@@ -12,6 +46,30 @@ spec (see git history), which was not the intended game.
 Pictures were generated with Google Flow and are kept in `art/raw/`; `tools/build_art.py` cuts them
 into game assets; `tools/draw_art.py` draws the few that were not generated (fire, grave, skeleton, the
 three equipment icons). Maps are generated at run time by `maps/generator.py`, audio from `tools/make_sounds.py`.
+
+## Co-op
+
+Up to four players, online. One creates a room: their PC is the server. They share a code, pick the
+map, everyone picks a survivor they own, and the creator starts.
+
+- Networking is ZeroTier, set up by the game on first use (download from zerotier.com, signature
+  check, silent install, firewall rule, one permission prompt). Rooms use an ad-hoc ZeroTier network,
+  so there is no account and no server to run. Code = host's ZeroTier node ID + a six letter secret.
+- Every network wait shows a turning loader and takes no input. After 60 s it is stopped and the
+  player is back on the title screen. Installing ZeroTier is not cut off: it is local work, and
+  stopping an installer halfway would break it.
+- The host sends numbered turns, 60 a second, holding everyone's keys (a guest holds up to four back to even out the connection); every machine runs the same simulation from
+  the same seed (`systems/coop.py`). Checksums end the game if a machine drifts.
+- Every kill and wave bonus pays every player. A fallen player gets up at the next wave; the run ends
+  when all are down. Nothing pauses; menus and the shop leave you standing still.
+- Not built: same Wi-Fi discovery, Bluetooth.
+
+## Updates
+
+The version is in `version.py`. When `REPO` there names the GitHub repository, the game asks it for the
+latest release at start, in the background, sending nothing about the player. A newer version puts a
+prompt on the title screen: the built game downloads the release zip, closes, copies itself over and
+starts again; run from source it opens the release page. Releases are made with `release.ps1`.
 
 ## Game
 
@@ -56,14 +114,34 @@ three equipment icons). Maps are generated at run time by `maps/generator.py`, a
 
 - Kills sometimes drop an ammo box or a med kit (more often from big zombies). Walk over it to
   take it; it blinks and vanishes after 25 s. A med kit waits while health is full.
-- Guns: pistol, SMG, shotgun, Jack Shotgun (automatic), assault rifle, sniper rifle,
-  flamethrower, RPG. The sniper shows a laser guide and its round goes through every zombie in line.
+- Guns: SIG P226 (free), Dual Berettas (automatic, barrels take turns), Desert Eagle, Colt Python,
+  MP5K, Remington 870, Saiga-12 (automatic shotgun), AK-47, Remington 700, M2 flamethrower, RPG-7.
+  The Remington 700 shows a laser guide and its round goes through every zombie in line.
   Flames pass through a crowd and keep it burning for 2 s. A rocket explodes on what it hits; the
   blast spares the player and the barricades.
 - Shop (B, pauses the game): a picture card for every gun, ammo pack, supply and upgrade, with a
   detail panel on the right. Click selects, double-click buys (the panel button buys in one click);
   arrows and Enter do the same. Ammo packs have no limit, gun upgrades go from 1 to 5 stars (each
-  adds 25% damage). Refused purchases say why. Pistol ammo is unlimited.
+  adds 25% damage). Refused purchases say why. Pistol ammo is unlimited. "Repair all" puts every
+  barricade back to full.
+- Throwables and wire (G uses the selected one, F switches, 5 of each at most). Frag grenade (3 s
+  fuse), cluster grenade (six bomblets), land mine (flyers pass over), molotov (fire for 10 s),
+  barbed wire: laid at your feet, hurts zombies crossing it, stays until X picks it up to lay it
+  elsewhere. Laid wire counts toward its limit. Flyers pass over fire and wire.
+- Every 10th wave ends with a boss: Patient Zero, The Sprinter, Goliath, Nightwing, The Plague, The
+  Hydra, The Warlord, The Lich (10 to 80, then round again). Each calls a horde of its own kind and has
+  its own tricks (ground slam, leap, volleys, poison pools, blink, healing). At 35% health it enrages:
+  faster, harder, tricks come more often. Data: `systems/bosses.py`.
+- Dog tags: each cleared wave gives 10 + 2 x wave, boss waves 100 more. They buy survivors, saved in
+  `%APPDATA%\Guntroller\save.json`. Press C on the title screen.
+
+  | Survivor | Price | Traits |
+  |---|---|---|
+  | Survivor | free | none |
+  | Gunslinger | 800 | starts with the Colt Python, quick hands maxed |
+  | Juggernaut | 1200 | 200 armor worn from the start, 200 health |
+  | Marksman | 1300 | starts with the Remington 700, scope maxed |
+  | Demolitionist | 1400 | 2 frags, 1 cluster, 2 mines each wave, speed maxed |
 - Equipment with 1 to 5 stars: Scope (7% wider view per star; the sniper rifle adds 20% while it is in
   hand), Stabiliser (10% tighter spread per star, every gun), Drum mag (15% more rounds per star,
   every gun).
@@ -72,8 +150,8 @@ three equipment icons). Maps are generated at run time by `maps/generator.py`, a
 
 ## Controls
 
-WASD move, mouse aim, left click fire, right click reload, wheel or 1-8 change gun, B shop,
-hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
+WASD move, mouse aim, left click fire, right click reload, wheel or 1-9 and 0 change gun, B shop,
+G throw or lay, F switch throwable, X pick up wire, C survivors (title), hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
 
 ## Technical
 

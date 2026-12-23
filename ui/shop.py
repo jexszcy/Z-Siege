@@ -3,31 +3,33 @@
 Click selects, double-click buys. Arrow keys and Enter do the same from the keyboard.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pygame
 
 import config
 from engine import asset_manager as assets
-from systems import items
+from systems import items, throwables
 from systems.weapons import WEAPONS, WeaponSpec
 from systems.world import World
 from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button,
-                        draw_bar, draw_stars, draw_text, plate, shade)
+                        draw_bar, draw_stars, draw_text, plate, shade, wrap)
 
 DOUBLE_CLICK_MS = 400
 STARRED = ("scope", "accuracy", "magazine")  # equipment rated in stars, like the guns
-GUN_ICONS = dict(zip((w.name for w in WEAPONS),
-                     ("pistol", "smg", "shotgun", "jack_shotgun", "rifle", "sniper", "flamethrower", "rpg")))
 GUN_NOTES = {
-    "Pistol": "Reliable sidearm. Never runs out of ammo.",
-    "SMG": "Sprays fast. Best against runners.",
-    "Shotgun": "Eight pellets. Brutal up close, weak far away.",
-    "Assault rifle": "Hard-hitting automatic that passes through one body.",
-    "Sniper rifle": "Laser guide. The round goes through every zombie in line.",
-    "Jack Shotgun": "Automatic shotgun. Hold the trigger and clear a doorway.",
-    "Flamethrower": "Short range. Sets a whole crowd on fire.",
-    "RPG": "One rocket, one explosion. Wipes out groups.",
+    "pistol": "Reliable sidearm. Never runs out of ammo.",
+    "duals": "A pistol in each hand. Hold the trigger and spray.",
+    "deagle": "Heavy pistol round that passes through one body.",
+    "magnum": "Six slow shots that hit very hard.",
+    "smg": "Sprays fast. Best against runners.",
+    "shotgun": "Eight pellets. Brutal up close, weak far away.",
+    "jack_shotgun": "Automatic shotgun. Hold the trigger and clear a doorway.",
+    "rifle": "Hard-hitting automatic that passes through one body.",
+    "sniper": "Laser guide. The round goes through every zombie in line.",
+    "flamethrower": "Short range. Sets a whole crowd on fire.",
+    "rpg": "One rocket, one explosion. Wipes out groups.",
 }
 
 
@@ -48,22 +50,25 @@ CLOSE_RECT = pygame.Rect(1096, 28, 160, 44)
 
 @dataclass(frozen=True)
 class Offer:
-    kind: str  # "gun", "ammo" or "item"
+    kind: str  # "gun", "ammo", "throwable" or "item"
     index: int
 
     @property
     def rect(self) -> pygame.Rect:
         if self.kind == "item":
-            return pygame.Rect(24 + self.index % 5 * 174, 524 + self.index // 5 * 92, 168, 88)
-        x, y = 24 + self.index % 4 * 218, 110 + self.index // 4 * 200
+            return pygame.Rect(24 + self.index % 6 * 144, 570 + self.index // 6 * 74, 140, 70)
+        if self.kind == "throwable":
+            return pygame.Rect(24 + self.index * 172, 478, 168, 62)
+        x, y = 24 + self.index % 6 * 144, 108 + self.index // 6 * 174
         if self.kind == "ammo":
-            return pygame.Rect(x, y + 150, 208, 40)
-        return pygame.Rect(x, y, 208, 146)
+            return pygame.Rect(x, y + 136, 140, 32)
+        return pygame.Rect(x, y, 140, 132)
 
 
 OFFERS = (
     [Offer("gun", i) for i in range(len(WEAPONS))]
     + [Offer("ammo", i) for i, w in enumerate(WEAPONS) if w.reserve is not None]
+    + [Offer("throwable", i) for i in range(len(throwables.THROWABLES))]
     + [Offer("item", i) for i in range(len(items.ITEMS))]
 )
 
@@ -79,12 +84,18 @@ def quote(world: World, offer: Offer) -> Quote:
     money = world.money
     if offer.kind == "item":
         item = items.ITEMS[offer.index]
-        price = items.price(item, world.player)
+        price = items.price(item, world.player, world.barricades)
         if price is None:
             if item.upgrade:
                 return Quote("Maxed", None, "Fully upgraded")
-            return Quote("Full", None, "Armor is already full" if item.key == "armor" else "Health is already full")
+            full = {"armor": "Armor is already full", "fixall": "No barricade is damaged"}
+            return Quote("Full", None, full.get(item.key, "Health is already full"))
         verb = "Upgrade" if item.upgrade else "Buy"
+    elif offer.kind == "throwable":
+        thing = throwables.THROWABLES[offer.index]
+        if world.owned_count(thing.key) >= throwables.CARRY_MAX:
+            return Quote("Full", None, f"You can carry {throwables.CARRY_MAX}")
+        price, verb = thing.price, "Buy"
     else:
         spec = WEAPONS[offer.index]
         gun = world.player.owned(spec.name)
@@ -101,21 +112,10 @@ def quote(world: World, offer: Offer) -> Quote:
     return Quote(verb, price, f"Need ${price - money} more" if money < price else None)
 
 
-def _wrap(message: str, width: int, size: int) -> list[str]:
-    lines, line = [], ""
-    for word in message.split():
-        candidate = f"{line} {word}".strip()
-        if assets.font(size).size(candidate)[0] > width and line:
-            lines.append(line)
-            line = word
-        else:
-            line = candidate
-    return [*lines, line]
-
-
 class ShopView:
-    def __init__(self, world: World) -> None:
+    def __init__(self, world: World, act: Callable | None = None) -> None:
         self.world = world
+        self.act = act or (lambda name, *args: world.act(world.local, name, *args))  # co-op sends it instead
         self.selected = Offer("gun", 0)
         self._last_click: tuple[Offer | None, int] = (None, -10_000)
         self._bought: tuple[Offer | None, int, int] = (None, -10_000, 0)  # offer, time, price
@@ -166,13 +166,15 @@ class ShopView:
             self.world.events.append("deny")
             return False
         if offer.kind == "item":
-            self.world.buy_item(items.ITEMS[offer.index].key)
+            self.act("buy_item", items.ITEMS[offer.index].key)
+        elif offer.kind == "throwable":
+            self.act("buy_throwable", throwables.THROWABLES[offer.index].key)
         elif offer.kind == "ammo":
-            self.world.buy_ammo(offer.index)
+            self.act("buy_ammo", offer.index)
         elif self.world.player.owned(WEAPONS[offer.index].name):
-            self.world.upgrade_gun(offer.index)
+            self.act("upgrade_gun", offer.index)
         else:
-            self.world.buy_gun(offer.index)
+            self.act("buy_gun", offer.index)
         self._bought = (offer, now, deal.price)
         return True
 
@@ -181,9 +183,11 @@ class ShopView:
     def draw(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         shade(screen, 205, (10, 8, 6))
         self._header(screen, mouse)
-        for label, y in (("Weapons", 96), ("Supplies and upgrades", 510)):
+        for label, y in (("Weapons", 96), ("Throwables and wire   (G uses, F switches, X picks wire up)", 464), ("Supplies and upgrades", 556)):
             draw_text(screen, label, 22, (24, y), DIM, "midleft")
-        self._pistol_ammo(screen)
+        for i, spec in enumerate(WEAPONS):
+            if spec.reserve is None:
+                self._no_ammo(screen, Offer("ammo", i).rect)
         for offer in OFFERS:
             self._card(screen, offer, mouse, now)
         self._detail(screen, mouse, now)
@@ -199,7 +203,7 @@ class ShopView:
         draw_text(screen, "SHOP", 46, (24, 50), BONE, "midleft", "title")
         for y, label, value, limit, color in (
             (38, "Health", player.hp, player.max_hp, BLOOD),
-            (64, "Armor", player.armor, config.ARMOR_POINTS, ARMOR),
+            (64, "Armor", player.armor, player.max_armor, ARMOR),
         ):
             draw_text(screen, label, 22, (200, y), DIM, "midleft")
             draw_bar(screen, (268, y - 6, 190, 12), value / limit, color)
@@ -207,10 +211,9 @@ class ShopView:
         draw_text(screen, f"${self.world.money}", 46, (884, 50), AMBER, "midright", "title")
         button(screen, CLOSE_RECT, "Close  (B)", "plain", mouse)
 
-    def _pistol_ammo(self, screen: pygame.Surface) -> None:
-        rect = Offer("ammo", 0).rect
+    def _no_ammo(self, screen: pygame.Surface, rect: pygame.Rect) -> None:
         plate(screen, rect, PANEL, (58, 52, 40))
-        draw_text(screen, "Unlimited ammo", 22, rect.center, DIM)
+        draw_text(screen, "Unlimited ammo", 18, rect.center, DIM)
 
     def _card(self, screen: pygame.Surface, offer: Offer, mouse: tuple, now: int) -> None:
         deal = quote(self.world, offer)
@@ -250,38 +253,44 @@ class ShopView:
         gun = self.world.player.owned(spec.name)
         if gun:
             tag = "Equipped" if gun is self.world.player.gun else "Owned"
-            draw_text(screen, tag, 18, (rect.x + 10, rect.y + 14), SICK, "midleft")
-        self._picture(screen, GUN_ICONS[spec.name], (rect.centerx, rect.y + 50), 160, 56)
-        draw_text(screen, spec.name, 26, (rect.centerx, rect.y + 90))
-        draw_stars(screen, rect.centerx - 34, rect.y + 110, gun.stars if gun else 0, 6)
+            draw_text(screen, tag, 16, (rect.x + 8, rect.y + 11), SICK, "midleft")
+        self._picture(screen, spec.key, (rect.centerx, rect.y + 40), 124, 44)
+        draw_text(screen, spec.name, 20, (rect.centerx, rect.y + 72))
+        draw_stars(screen, rect.centerx - 34, rect.y + 91, gun.stars if gun else 0, 6)
         if deal.price is None:
-            self._price(screen, deal, (rect.centerx, rect.y + 130))
+            self._price(screen, deal, (rect.centerx, rect.y + 114))
             return
-        draw_text(screen, "Upgrade" if gun else "Buy", 20, (rect.centerx - 6, rect.y + 130), DIM, "midright")
-        self._price(screen, deal, (rect.centerx + 2, rect.y + 130), "midleft")
+        draw_text(screen, "Upgrade" if gun else "Buy", 18, (rect.centerx - 6, rect.y + 114), DIM, "midright")
+        self._price(screen, deal, (rect.centerx + 2, rect.y + 114), "midleft")
 
     def _ammo_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         spec = WEAPONS[offer.index]
         gun = self.world.player.owned(spec.name)
-        self._picture(screen, "ammo", (rect.x + 24, rect.centery), 32, 28, faded=not gun)
-        draw_text(screen, f"+{spec.reserve}", 24, (rect.x + 46, rect.centery), BONE if gun else DIM, "midleft")
-        draw_text(screen, f"have {gun.rounds + gun.reserve}" if gun else "locked", 18,
-                  (rect.x + 88, rect.centery), DIM, "midleft")
-        self._price(screen, deal, (rect.right - 10, rect.centery), "midright")
+        self._picture(screen, "ammo", (rect.x + 20, rect.centery), 26, 24, faded=not gun)
+        draw_text(screen, f"+{spec.reserve}", 20, (rect.x + 38, rect.centery), BONE if gun else DIM, "midleft")
+        self._price(screen, deal, (rect.right - 8, rect.centery), "midright")
+
+    def _throwable_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
+        thing = throwables.THROWABLES[offer.index]
+        have = self.world.player.throwables.get(thing.key, 0)
+        self._picture(screen, thing.key, (rect.x + 26, rect.centery), 40, 46)
+        draw_text(screen, thing.name, 18, (rect.x + 50, rect.y + 18), BONE, "midleft")
+        draw_text(screen, f"x{have}", 22, (rect.x + 50, rect.y + 44), SICK if have else DIM, "midleft")
+        self._price(screen, deal, (rect.right - 10, rect.y + 44), "midright")
 
     def _item_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         item = items.ITEMS[offer.index]
-        self._picture(screen, item.key, (rect.x + 34, rect.centery), 54, 58)
-        x = rect.x + 68
-        draw_text(screen, item.name, 21, (x, rect.y + 18), BONE, "midleft")
+        self._picture(screen, item.key, (rect.x + 22, rect.centery), 38, 46)
+        x = rect.x + 44
+        draw_text(screen, item.name, 18, (x, rect.y + 14), BONE, "midleft")
         if item.upgrade:
             level = self.world.player.levels.get(item.key, 0)
             if item.key in STARRED:
-                draw_stars(screen, x + 6, rect.y + 43, level, 6)
+                draw_stars(screen, x + 6, rect.y + 34, level, 6)
             else:
                 for i in range(len(item.costs)):
-                    pygame.draw.rect(screen, SICK if i < level else (86, 78, 60), (x + i * 18, rect.y + 40, 13, 6))
-        self._price(screen, deal, (x, rect.y + 68), "midleft")
+                    pygame.draw.rect(screen, SICK if i < level else (86, 78, 60), (x + i * 18, rect.y + 31, 13, 6))
+        self._price(screen, deal, (x, rect.y + 54), "midleft")
 
     def _detail(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         offer, deal = self.selected, quote(self.world, self.selected)
@@ -292,17 +301,21 @@ class ShopView:
         if offer.kind == "item":
             item = items.ITEMS[offer.index]
             name, picture, note = item.name, item.key, item.note
+        elif offer.kind == "throwable":
+            thing = throwables.THROWABLES[offer.index]
+            name, picture = thing.name, thing.key
+            note = f"{thing.note} You own {self.world.owned_count(thing.key)} of {throwables.CARRY_MAX}."
         else:
             spec = WEAPONS[offer.index]
             gun = player.owned(spec.name)
-            name, picture = spec.name, GUN_ICONS[spec.name]
-            note = GUN_NOTES[spec.name]
+            name, picture = spec.name, spec.key
+            note = GUN_NOTES[spec.key]
             if offer.kind == "ammo":
                 name, picture, note = f"{spec.name} ammo", "ammo", f"A pack of {spec.reserve} rounds. No carry limit."
 
         draw_text(screen, name, 30, (PANEL_RECT.centerx, PANEL_RECT.y + 34), face="title")
         self._picture(screen, picture, (PANEL_RECT.centerx, PANEL_RECT.y + 134), 310, 140)
-        for i, line in enumerate(_wrap(note, width, 24)):
+        for i, line in enumerate(wrap(note, width, 24)):
             draw_text(screen, line, 24, (PANEL_RECT.centerx, PANEL_RECT.y + 232 + i * 26), DIM)
 
         y = PANEL_RECT.y + 300

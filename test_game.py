@@ -1,8 +1,16 @@
 import random
+import subprocess
+import sys
+import threading
+import time
 """Run: python test_game.py"""
 
 import os
+import tempfile
+import zipfile
+from pathlib import Path
 
+os.environ["GUNTROLLER_SAVE"] = str(Path(tempfile.mkdtemp()) / "save.json")  # never the real progress
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
 
@@ -10,25 +18,33 @@ import pygame
 from pygame import Vector2
 
 import config
+import version
 from engine.animation import frame_index
 from entities.zombie import KINDS
 from maps.generator import GameMap
 from systems.pathfinding import flow_field
-from systems import waves
+from systems import bosses, characters, coop, scores, throwables, updates, waves, zerotier
+from systems.profile import Profile, clean_name
 from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
 from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
-from ui.minimap import RECT, ZOMBIES, MiniMap
+from ui.coop_menu import CoopScene
+from ui.coop_scene import CoopPlayScene
+from ui.loader import Leaving
+from ui.scores_view import ScoresScene
+from systems.tasks import Task
+from ui.minimap import ZOMBIES, MiniMap
 from ui import overlays
 from ui.ambient import Ambient
 from ui.camera import Camera
 from ui.world_view import draw_world
+from ui.roster import RosterScene, card as survivor_card
 from entities.projectile import Pickup
 from ui.shop import BUY_RECT, CLOSE_RECT, OFFERS, Offer, ShopView, quote
 
 DT = 1 / 60
-PISTOL, SMG, SHOTGUN, JACK, RIFLE, SNIPER, FLAMER, RPG = range(8)
+PISTOL, DUALS, DEAGLE, MAGNUM, SMG, SHOTGUN, JACK, RIFLE, SNIPER, FLAMER, RPG = range(11)
 
 
 def new_world(theme: str = "forest") -> World:
@@ -224,7 +240,7 @@ def test_minimap() -> None:
     minimap.draw(screen, world)
     for pos, colour in ((zombie.pos, ZOMBIES["brute"][0]), (world.player.pos, (80, 200, 255))):
         point = minimap.point(pos)
-        assert RECT.collidepoint(point)
+        assert minimap.rect.collidepoint(point)
         assert screen.get_at((int(point.x), int(point.y)))[:3] == colour
 
 
@@ -262,6 +278,19 @@ def test_hurt_and_death() -> None:
     assert world.over
 
 
+def finish_wave(world: World) -> None:
+    """Kill everything, and whatever it leaves behind, the boss included."""
+    world.queue.clear()
+    for _ in range(50):
+        for zombie in list(world.zombies):
+            world.damage_zombie(zombie, 1e9)
+        world.zombies, world.born[:] = list(world.born), []
+        world.update(DT, Controls())
+        if not world.in_wave:
+            return
+    raise AssertionError("the wave never ended")
+
+
 def test_waves_and_money() -> None:
     walker, runner, brute, bloater = (KINDS[n] for n in ("walker", "runner", "brute", "bloater"))
     assert runner.speed > walker.speed > brute.speed and runner.damage < walker.damage < brute.damage
@@ -277,13 +306,7 @@ def test_waves_and_money() -> None:
         world.update(DT, Controls())
         assert world.wave == wave and world.in_wave
         seen[wave] = {*world.queue, *(z.kind.name for z in world.zombies)}
-        world.queue.clear()
-        while world.zombies or world.born:
-            for zombie in list(world.zombies):
-                world.damage_zombie(zombie, 1e9)
-            world.zombies, world.born[:] = list(world.born), []
-        world.update(DT, Controls())
-        assert not world.in_wave
+        finish_wave(world)
     assert seen[1] == {"walker"}
     for wave, name in ((3, "runner"), (5, "brute"), (6, "flyer"), (7, "bloater"), (8, "splitter"), (10, "tanker"),
                        (12, "summoner")):
@@ -295,14 +318,14 @@ def test_shop_and_switching() -> None:
     world = new_world()
     assert not world.buy_gun(SMG), "no money"
     world.money = 10_000
-    assert world.buy_gun(SMG) and world.player.gun.spec.name == "SMG"
+    assert world.buy_gun(SMG) and world.player.gun.spec.name == "MP5K"
     assert not world.buy_gun(SMG)
     assert world.buy_gun(SHOTGUN)
     assert world.money == 10_000 - WEAPONS[SMG].price - WEAPONS[SHOTGUN].price
     world.switch(1)
-    assert world.player.gun.spec.name == "Pistol"
+    assert world.player.gun.spec.name == "SIG P226"
     world.switch(-1)
-    assert world.player.gun.spec.name == "Shotgun"
+    assert world.player.gun.spec.name == "Remington 870"
     pack = WEAPONS[SHOTGUN].reserve
     for count in range(2, 7):  # as many packs as money allows
         assert world.buy_ammo(SHOTGUN) and world.player.gun.reserve == pack * count
@@ -385,25 +408,25 @@ def test_shop_double_click() -> None:
 
     view.click(card, 1000)
     view.click(card, 1000)
-    assert not world.player.owned("SMG") and quote(world, smg).blocked == "Need $600 more"
+    assert not world.player.owned("MP5K") and quote(world, smg).blocked == "Need $600 more"
     assert world.events[-1] == "deny", "a refusal is heard"
     view.draw(screen, (0, 0), 1100)
 
     world.money = 10_000
     view.click(card, 5000)
     view.click(card, 5500)
-    assert not world.player.owned("SMG"), "too slow to be a double click"
+    assert not world.player.owned("MP5K"), "too slow to be a double click"
     view.click(card, 5700)
-    assert world.player.owned("SMG") and world.money == 9400
+    assert world.player.owned("MP5K") and world.money == 9400
     view.click(card, 5800)
-    assert world.money == 9400 and world.player.owned("SMG").stars == 1, "a triple click buys once"
+    assert world.money == 9400 and world.player.owned("MP5K").stars == 1, "a triple click buys once"
     view.click(card, 9000)
     view.click(card, 9100)
-    assert world.player.owned("SMG").stars == 2, "double click again upgrades"
+    assert world.player.owned("MP5K").stars == 2, "double click again upgrades"
 
     money = world.money
     view.click(BUY_RECT.center, 9500)
-    assert world.player.owned("SMG").stars == 3 and world.money < money, "the button buys in one click"
+    assert world.player.owned("MP5K").stars == 3 and world.money < money, "the button buys in one click"
     assert not view.click(CLOSE_RECT.center, 9600)
 
     # Cards never overlap, and the keyboard reaches every one of them.
@@ -606,7 +629,7 @@ def test_summoner() -> None:
     assert len(summoner.minions) == 3, "never more than three"
     money = world.money
     world.damage_zombie(summoner.minions[0], 10_000)
-    assert world.money == money, "skeletons are not a money farm"
+    assert world.money == money + waves.reward("skeleton", 1) and 0 < waves.reward("skeleton", 1) < KINDS["walker"].reward / 4
     endure(world, 9)
     assert len([m for m in summoner.minions if not m.dead]) == 2
     endure(world, 2)
@@ -689,6 +712,9 @@ def test_scene_input() -> None:
     assert isinstance(scene, PlayScene) and scene.world.map.theme == "hospital"
     gun = scene.world.player.gun
 
+    send(scene, pygame.KEYDOWN, key=pygame.K_RETURN, mod=0)  # read what to do, then start
+    assert not scene.briefing
+
     send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 360))
     send(scene, pygame.MOUSEBUTTONUP, button=1, pos=(900, 360))
     assert gun.rounds == 14, "left click fires"
@@ -700,19 +726,19 @@ def test_scene_input() -> None:
     send(scene, pygame.KEYDOWN, key=pygame.K_b)
     assert scene.shop_open
     send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=Offer("gun", SMG).rect.center)
-    assert not scene.world.player.owned("SMG"), "one click only selects"
+    assert not scene.world.player.owned("MP5K"), "one click only selects"
     send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=Offer("gun", SMG).rect.center)
-    assert scene.world.player.owned("SMG") and gun.rounds == 14, "double click buys, never fires"
+    assert scene.world.player.owned("MP5K") and gun.rounds == 14, "double click buys, never fires"
     scene.draw(pygame.display.get_surface())
     send(scene, pygame.KEYDOWN, key=pygame.K_b)
     assert not scene.shop_open
     send(scene, pygame.KEYDOWN, key=pygame.K_1)
-    assert scene.world.player.gun.spec.name == "Pistol", "number keys pick a gun"
+    assert scene.world.player.gun.spec.name == "SIG P226", "number keys pick a gun"
     send(scene, pygame.KEYDOWN, key=pygame.K_2)
-    assert scene.world.player.gun.spec.name == "SMG"
+    assert scene.world.player.gun.spec.name == "MP5K"
 
     send(scene, pygame.MOUSEWHEEL, y=-1)
-    assert scene.world.player.gun.spec.name == "Pistol", "wheel changes gun"
+    assert scene.world.player.gun.spec.name == "SIG P226", "wheel changes gun"
 
     screen = pygame.display.get_surface()
     scene.draw(screen)
@@ -832,6 +858,845 @@ def test_scenery() -> None:
             for step in range(12):
                 effect(screen, Vector2(200, 200), step * 0.73, phase)
         draw_world(screen, world, Camera(world.player.pos))
+
+
+def test_dual_berettas() -> None:
+    world = new_world()
+    arm(world, DUALS)
+    aim = world.player.pos + Vector2(500, 0)
+    sides = []
+    for _ in range(4):
+        world.player.gun.cooldown = 0
+        world.bullets.clear()
+        world._update_player(DT, Controls(aim=aim, fire_held=True))
+        sides.append(round(world.bullets[0].pos.y - world.player.pos.y))
+    assert sides == [14, -14, 14, -14] or sides == [-14, 14, -14, 14], sides
+
+
+def test_grenades() -> None:
+    world = new_world()
+    here = open_ground(world)
+    assert not world.throw(here), "nothing in the bag"
+    world.money = 100_000
+    for _ in range(throwables.CARRY_MAX):
+        assert world.buy_throwable("frag")
+    assert not world.buy_throwable("frag"), "full"
+    target, = line_up(world, (200,))
+    world.throw(target.pos)
+    world._update_thrown(2.9)
+    assert target.hp == target.max_hp, "three second fuse"
+    world._update_thrown(0.2)
+    assert target.dead and world.player.hp == world.player.max_hp
+
+    world.zombies.clear()
+    assert world.buy_throwable("mine")
+    world.player.throw_kind = "mine"
+    world.throw(here)
+    mine_at = Vector2(here)
+    world.player.pos += Vector2(600, 0)
+    flyer = world.spawn("flyer", mine_at)
+    flyer.pos.update(mine_at)
+    world._update_thrown(2.0)
+    assert flyer.airborne and len(world.thrown) == 1 and flyer.hp == flyer.max_hp, "flyers pass over"
+    walker = world.spawn("walker", mine_at)
+    walker.pos.update(mine_at)
+    world._update_thrown(DT)
+    assert walker.dead and not world.thrown and flyer.hp == flyer.max_hp
+
+    world.zombies.clear()
+    world.player.throwables, world.player.throw_kind = {"cluster": 1}, "cluster"
+    world.throw(world.player.pos + Vector2(200, 0))
+    world._update_thrown(3.6)
+    assert [t.kind for t in world.thrown] == ["bomblet"] * throwables.BOMBLETS
+    world.events.clear()
+    world._update_thrown(1.0)
+    assert not world.thrown and world.events.count("explode") == throwables.BOMBLETS
+
+    world.player.throwables, world.player.throw_kind = {"molotov": 1}, "molotov"
+    brute, = line_up(world, (200,), "brute")
+    brute.hp = brute.max_hp = 1e6
+    world.throw(brute.pos)
+    world._update_thrown(throwables.FLIGHT)
+    for _ in range(round(12 / DT)):
+        world._update_pools(DT)
+    burnt = 1e6 - brute.hp
+    assert not world.pools and abs(burnt - 70 * throwables.FIRE_TIME) < 5, burnt
+
+
+def test_wire_and_repair_all() -> None:
+    world = new_world()
+    world.money = 100_000
+    assert not world.buy_item("fixall"), "nothing is damaged"
+    for barricade in world.barricades[:3]:
+        barricade.hp = 0
+    assert world.buy_item("fixall") and all(b.hp == config.BARRICADE_HP for b in world.barricades)
+
+    here = open_ground(world)
+    for _ in range(throwables.CARRY_MAX):
+        assert world.buy_throwable("wire")
+    world.player.throw_kind = "wire"
+    assert world.throw(here) and not world.throw(here), "rolls do not stack"
+    assert not world.buy_throwable("wire"), "laid wire counts toward the limit"
+    spot = Vector2(here)
+    walker, flyer = world.spawn("brute", spot), world.spawn("flyer", spot)
+    for zombie in (walker, flyer):
+        zombie.pos.update(spot)
+    for _ in range(60):
+        world._update_thrown(DT)
+    assert abs(walker.max_hp - walker.hp - 40) < 1 and flyer.hp == flyer.max_hp and len(world.laid()) == 1
+
+    world.player.pos += Vector2(300, 0)
+    assert not world.pick_up(), "too far"
+    world.player.pos.update(spot)
+    assert world.pick_up() and not world.laid() and world.player.throwables["wire"] == throwables.CARRY_MAX
+    world.player.pos += Vector2(300, 0)
+    assert world.throw(here) and world.laid()[0].pos == world.player.pos, "laid again somewhere else"
+    draw_world(pygame.display.get_surface(), world, Camera(world.player.pos))
+
+
+def test_boss() -> None:
+    world = new_world()
+    here = open_ground(world)
+    world.wave = 9
+    world.skip_break()
+    world.update(DT, Controls())
+    assert world.boss_due.title == "Patient Zero" and world.boss is None
+    world.queue.clear()
+    world.zombies.clear()
+    world.update(DT, Controls())
+    boss = world.boss
+    assert boss and world.in_wave and boss.max_hp > 20 * KINDS["brute"].hp
+    boss.pos.update(here + Vector2(400, 0))
+    boss.timers["horde"] = 0
+    world._boss(boss, DT)
+    assert len(world.born) == boss.boss.horde and all(m.kind.name == "walker" and m.drop <= config.CALLED_DROP
+                                                   and m.reward == round(waves.reward("walker", 10) * config.CALLED_PAY)
+                                                   for m in world.born)
+    speed, damage = boss.speed, boss.damage
+    world.damage_zombie(boss, boss.max_hp * (1 - bosses.RAGE_AT) + 1)
+    world._boss(boss, DT)
+    assert boss.raged and boss.speed > speed and boss.damage > damage
+    MiniMap(world).draw(pygame.display.get_surface(), world)
+    draw_world(pygame.display.get_surface(), world, Camera(world.player.pos))
+    tags, money = world.tags, world.money
+    finish_wave(world)
+    assert world.tags == tags + waves.tags(10) and world.money > money + boss.reward
+
+    for number, spec in enumerate(bosses.BOSSES, 1):  # every boss fights, raged and not, without tripping
+        assert bosses.for_wave(number * bosses.EVERY) is spec
+        world = new_world()
+        here = open_ground(world)
+        world.wave = number * bosses.EVERY
+        boss = world.spawn_boss(spec, here + Vector2(320, 0))
+        for half in range(40):
+            world.player.hp = world.player.max_hp
+            if half == 20:
+                boss.hp = boss.max_hp * 0.2
+            run(world, 0.5)
+            draw_world(pygame.display.get_surface(), world, Camera(world.player.pos))
+        assert boss.raged and world.kills >= 0, spec.title
+
+
+def test_survivors_and_save() -> None:
+    by_key = characters.BY_NAME
+    assert by_key["survivor"].price == 0
+    assert all(c.price == sum(characters.TRAITS[t].cost for t in c.traits) > 0 for c in characters.ROSTER[1:])
+
+    tank = World(GameMap("forest", seed=1), seed=1, character="juggernaut")
+    assert tank.player.armor == tank.player.max_armor == 2 * config.ARMOR_POINTS and tank.player.hp == 200
+    bomber = World(GameMap("forest", seed=1), seed=1, character="demolitionist")
+    bomber.skip_break()
+    bomber.update(DT, Controls())
+    assert bomber.player.throwables == {"frag": 2, "cluster": 1, "mine": 2}
+    assert World(GameMap("forest", seed=1), seed=1, character="marksman").player.gun.spec.key == "sniper"
+
+    Path(os.environ["GUNTROLLER_SAVE"]).write_text("{not json")
+    profile = Profile.load()
+    assert profile.tags == 0 and profile.chosen == "survivor"
+    gunslinger = by_key["gunslinger"]
+    profile.bank(gunslinger.price - 1)
+    assert not profile.pick(gunslinger) and Profile.load().owned == {"survivor"}
+    profile.bank(1)
+    assert profile.pick(gunslinger)
+    saved = Profile.load()
+    assert saved.tags == 0 and saved.chosen == "gunslinger" and "gunslinger" in saved.owned
+
+    screen = pygame.display.get_surface()
+    title = TitleScene()
+    title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c))
+    roster = title.next
+    assert isinstance(roster, RosterScene)
+    roster.draw(screen)
+    roster.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=survivor_card(2).center))
+    assert roster.message and Profile.load().chosen == "gunslinger", "cannot afford it"
+    roster.draw(screen)
+    scene = PlayScene(TitleScene, "forest")
+    assert scene.world.player.gun.spec.key == "magnum"
+    scene.world.tags = 30
+    scene.update(DT)
+    scene.update(DT)
+    assert Profile.load().tags == 30, "banked once"
+    for character in characters.ROSTER:
+        scene.world.character = character
+        for gun in WEAPONS:
+            scene.world.player.guns, scene.world.player.index = [Gun(gun)], 0
+            scene.draw(screen)
+
+
+def release(tag: str, repo: str = "o/g") -> dict:
+    ours = f"https://github.com/{repo}/releases"
+    return {"tag_name": tag, "html_url": f"{ours}/tag/{tag}", "body": "- more zombies",
+            "assets": [{"browser_download_url": f"{ours}/download/{tag}/Guntroller-{tag}.zip"}]}
+
+
+def test_update_check() -> None:
+    found = updates.newer(release("v1.10.0"), "o/g", "1.9.0")
+    assert found and found.version == "1.10.0" and found.download.endswith(".zip"), "1.10 is newer than 1.9"
+    for tag in ("v1.0.0", "v0.9.9", "nightly", ""):
+        assert updates.newer(release(tag), "o/g", "1.0.0") is None, tag
+    assert updates.newer(release("v9.0.0", "evil/g"), "o/g", "1.0.0") is None, "only our own repository"
+    updater = updates.Updater()
+    updater.check("")
+    assert not updater.pending, "no repository yet, no check"
+
+
+def test_update_prompt() -> None:
+    screen = pygame.display.get_surface()
+    saved, updates.current = updates.current, updates.Updater()
+    updates.current.offer = updates.newer(release("v9.9.9"), "o/g")
+    try:
+        title = TitleScene()
+        title.draw(screen)
+        title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c))
+        assert title.next is None, "the prompt is in front of the menu"
+        title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+        assert not updates.current.pending
+    finally:
+        updates.current = saved
+
+
+def test_update_package() -> None:
+    folder = Path(tempfile.mkdtemp())
+    with zipfile.ZipFile(folder / "update.zip", "w") as zipped:
+        zipped.writestr("Guntroller/Guntroller.exe", "new")
+    new = updates.stage(folder / "update.zip")
+    assert (new / "Guntroller.exe").read_text() == "new"
+    assert "o''brien" in updates.swap_command(new, folder / "o'brien", 1), "quotes are escaped"
+
+
+def test_changelog_has_this_version() -> None:
+    assert f"## v{version.VERSION} " in Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def team_world(seed: int = 5) -> World:
+    return World(GameMap("forest", seed=seed), seed=seed, team=("survivor", "gunslinger"))
+
+
+def test_coop_world() -> None:
+    world = team_world()
+    world.break_left = 1e9
+    one, two = world.players
+    assert one.money == two.money == config.START_MONEY and two.gun.spec.key == "magnum"
+
+    zombie = world.spawn("walker", two.pos + Vector2(120, 0))
+    near = zombie.pos.distance_to(two.pos)
+    world.update(DT, Controls(), Controls())
+    assert zombie.pos.distance_to(two.pos) < near, "goes for whoever is closest"
+    world.damage_zombie(zombie, 1e9)
+    assert one.money == two.money > config.START_MONEY, "a kill pays the team"
+    world.zombies.clear()
+
+    two.hp = 0.0
+    assert not world.over and world.standing() == [one]
+    one.money = two.money = bag = 5000
+    world.act(1, "buy_throwable", "frag")
+    assert two.money == bag, "the fallen cannot shop"
+    world.act(0, "buy_throwable", "frag")
+    assert one.money < bag and one.throwables["frag"] and world.player is one
+    world.break_left = 0.0
+    world.update(DT, Controls(), Controls())
+    assert two.hp == two.max_hp, "the next wave gets the fallen back up"
+
+    world.leave(1)
+    world.in_wave, world.break_left = False, 0.0
+    world.update(DT, Controls(), Controls())
+    assert two.hp == 0, "whoever left stays gone"
+    one.hp = 0.0
+    assert world.over
+
+
+def busy_turns(count: int) -> list:
+    """Two players running about, shooting and shopping: the same list every time."""
+    rng = random.Random(11)
+    turns = []
+    for turn in range(count):
+        inputs = []
+        for who in range(2):
+            keys = coop.idle() | {"move": [rng.choice((-1, 0, 1)), rng.choice((-1, 0, 1))],
+                                  "aim": [rng.uniform(0, 4000), rng.uniform(0, 3000)],
+                                  "fire": rng.random() < 0.3, "held": rng.random() < 0.6}
+            if turn % 90 == 5 + who:
+                keys["acts"] = [["skip_break"], ["buy_throwable", "frag"], ["buy_gun", 4]]
+            if turn % 70 == 40:
+                keys["acts"] = [["throw", keys["aim"]], ["switch", 1]]
+            inputs.append(keys)
+        turns.append(inputs)
+    return turns
+
+
+def replay(count: int) -> int:
+    world = team_world()
+    world.players[0].money = world.players[1].money = 5000
+    world.players[0].hp = world.players[1].hp = 1e9  # keep them in the fight for the whole tape
+    for inputs in busy_turns(count):
+        coop.apply(world, inputs)
+    assert world.wave and world.kills + len(world.zombies), "nothing happened, nothing was tested"
+    return world.checksum()
+
+
+def test_coop_is_deterministic() -> None:
+    """Another process, with other hash seeds and a used-up global random, must agree to the last bit."""
+    random.seed()
+    here = replay(900)
+    code = "import random, pygame, test_game; random.random(); pygame.init(); " \
+           "pygame.display.set_mode((8, 8)); print(test_game.replay(900))"
+    there = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env=os.environ | {"PYTHONHASHSEED": "7"}, cwd=Path(__file__).parent)
+    assert int(there.stdout.split()[-1]) == here, "the two machines would fall out of step"
+
+
+def quest_world(theme: str, level: int, team: tuple = ("survivor",), seed: int = 3) -> World:
+    return World(GameMap(theme, seed=seed, level=level), seed=seed, team=team)
+
+
+def play_quest(world: World, seconds: float = 0.0) -> None:
+    """Carry the players to each thing the arrow would point at, until the quest is won."""
+    quest = world.quest
+    for _ in range(4000):
+        if world.won:
+            return
+        for player in world.players:
+            player.hp = player.max_hp
+        if world.map.theme == "warehouse":
+            world.break_left = 0.0
+            for zombie in [z for z in world.zombies if z.boss]:
+                world.damage_zombie(zombie, 1e9)
+        else:
+            spot = quest.target(world) or quest.goal
+            if world.map.theme == "forest":
+                trail = quest.trails[0]
+                if spot == quest.goal:  # followers need the walk home, not a jump
+                    safe = quest.sanctuary
+                    for step in range(1, 13):
+                        world.player.pos.update(world.player.pos.lerp(safe.center, step / 12))
+                        for _ in range(4):
+                            quest.step(world, 0.1)
+                else:
+                    trail.clear()
+                    for npc in quest.following(0):
+                        npc.pos.update(spot)
+            if world.map.theme != "forest" or spot != quest.goal:
+                world.player.pos.update(spot)
+        world.update(DT, *(Controls() for _ in world.players))
+    raise AssertionError(f"{world.map.theme} quest stuck at {quest.done}/{quest.need}")
+
+
+def test_quest_maps() -> None:
+    """Everything can be walked to, from where the players start."""
+    for theme, level, seed in ((t, l, s) for t in config.THEMES for l in range(3) for s in range(2)):
+        game_map = GameMap(theme, seed=seed, level=level)
+        plan = game_map.plan
+        reach = flow_field(plan.start, plan.cols, plan.rows, game_map.walls, {})
+        wanted = [plan.goal, *plan.spots] if theme != "warehouse" else []
+        assert all(c in reach for c in wanted), (theme, level, seed)
+        world = World(game_map, seed=seed, team=("survivor",) * 4)
+        for player in world.players:
+            assert not world.blocked(player.pos, config.PLAYER_RADIUS, player.pos, planks=False), (theme, level)
+        assert plan.cols * plan.rows > 1.5 * config.MAP_SIZE[0] * config.MAP_SIZE[1], (theme, "much bigger")
+        if theme == "warehouse":
+            assert len(game_map.layout.interior) > 2.5 * len(GameMap(theme, seed=seed).layout.interior)
+            assert len(game_map.barricade_cells) >= 8 and game_map.spawns
+        else:
+            quest = world.quest
+            assert theme == "graveyard" or len(quest.items) + len(quest.npcs) >= quest.need, (theme, level)
+
+
+def test_maze_dead_ends() -> None:
+    def dead_ends(level: int) -> int:
+        game_map = GameMap("graveyard", seed=5, level=level)
+        left, top = min(game_map.layout.interior)
+        count = 0
+        for i in range(18):
+            for j in range(13):
+                x, y = left + i * 4, top + j * 4
+                ways = sum((x + dx, y + dy) not in game_map.walls for dx, dy in ((3, 1), (-1, 1), (1, 3), (1, -1)))
+                count += ways == 1
+        return count
+
+    few, some, all_of_them = dead_ends(0), dead_ends(1), dead_ends(2)
+    assert few < some < all_of_them, (few, some, all_of_them)
+
+
+def test_quests_can_be_won() -> None:
+    for theme in config.THEMES:
+        for level in (0, 2):
+            world = quest_world(theme, level)
+            run(world, 0.5)
+            play_quest(world)
+            assert world.won and world.over and world.tags >= 60, theme
+
+
+def test_quest_rules() -> None:
+    world = quest_world("forest", 0)
+    quest = world.quest
+    assert not world.blocked(world.player.pos, 16, world.player.pos, planks=False)
+    assert world.blocked(Vector2(quest.sanctuary.center), 16, quest.goal), "no zombie in the safe room"
+    world = quest_world("hospital", 0)
+    quest = world.quest
+    sick = quest.npcs[0]
+    world.player.pos.update(sick.pos)
+    world.update(DT, Controls())
+    assert quest.done == 0 and world.player.hp < world.player.max_hp, "without a syringe it bites"
+    quest.carried[0] = 1
+    world.player.pos.update(sick.pos)
+    world.update(DT, Controls())
+    assert quest.done == 1 and quest.carried[0] == 0
+    world = quest_world("highway", 1, ("survivor", "survivor"))
+    quest = world.quest
+    quest.carried[1] = 3
+    world.players[1].pos.x += 400  # out of the other's reach
+    world.players[1].hp = 0
+    before = len(quest.items)
+    run(world, 0.1)
+    assert len(quest.items) == before + 3 and not quest.carried[1], "the fallen put down what they held"
+    for _ in range(int(21 / DT)):
+        world.players[0].hp = world.players[0].max_hp
+        world.update(DT, Controls(), Controls())
+    assert world.players[1].hp > 0, "and get up again next to a team mate"
+    world = quest_world("warehouse", 1)
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert sorted(z.boss.title for z in world.zombies if z.boss) == ["Patient Zero", "The Sprinter"]
+    world = quest_world("warehouse", 2)
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert sum(1 for z in world.zombies if z.boss) == 8
+    assert all(z.pos.distance_to(world.player.pos) < 1400 and not world.seen(z.pos) for z in world.zombies if z.boss), \
+        "they arrive from off screen, not from the far end of the map"
+
+
+def test_quest_hordes() -> None:
+    world = quest_world("highway", 2)
+    for _ in range(int(60 / DT)):
+        world.player.hp = world.player.max_hp
+        world.update(DT, Controls())
+    assert 8 <= len(world.zombies) <= 55
+    assert min(z.pos.distance_to(world.player.pos) for z in world.zombies) < 600, "they find you"
+    world.quest.done = 45
+    world.update(DT, Controls())
+    assert world.quest.final and {"flyer", "runner"} & set(world.quest.queue)
+
+
+def quest_replay(theme: str, steps: int = 700) -> int:
+    world = quest_world(theme, 2, ("survivor", "juggernaut"), seed=11)
+    for step in range(steps):
+        turn = Vector2(1, 0).rotate(step * 0.7)
+        keys = [Controls(Vector2(turn), world.players[i].pos + turn * 200, step % 9 == 0, True) for i in range(2)]
+        for player in world.players:
+            player.hp = player.max_hp
+        world.update(coop.TICK, *keys)
+    return world.checksum()
+
+
+def test_quests_are_deterministic() -> None:
+    random.seed()
+    here = [quest_replay(theme) for theme in ("forest", "hospital")]
+    code = "import pygame, test_game; pygame.init(); pygame.display.set_mode((8, 8)); " \
+           "print(test_game.quest_replay('forest'), test_game.quest_replay('hospital'))"
+    there = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env=os.environ | {"PYTHONHASHSEED": "7"}, cwd=Path(__file__).parent)
+    assert [int(n) for n in there.stdout.split()[-2:]] == here
+
+
+def test_quest_screens() -> None:
+    screen = pygame.display.get_surface()
+    for theme in config.THEMES:
+        scene = PlayScene(TitleScene, theme, level=1)
+        for _ in range(90):
+            scene.update(DT)
+        scene.draw(screen)
+        scene.world.player.pos.update(scene.world.quest.goal)
+        scene.draw(screen)
+        scene.world.won = True
+        scene.draw(screen)
+    title = TitleScene()
+    title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q))
+    title.draw(screen)
+    title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
+    assert title.next.world.quest and title.next.level == 0
+    TitleScene.mode = 0
+
+
+def test_briefing_holds_the_start() -> None:
+    screen = pygame.display.get_surface()
+    for level in (None, 1):
+        for theme in config.THEMES:
+            scene = PlayScene(TitleScene, theme, level=level, briefing=True)
+            scene.draw(screen)
+            scene.update(DT)
+            assert scene.world.time == 0, "nothing moves while you read"
+            scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+            scene.update(DT)
+            assert scene.world.time > 0
+
+
+def test_boss_introduction() -> None:
+    world = new_world()
+    boss = world.spawn_boss(bosses.BOSSES[0], world.player.pos + Vector2(3000, 0))
+    world.update(DT, Controls())
+    assert not world.slow_left, "not before it is on screen"
+    boss.pos.update(world.player.pos + Vector2(200, 0))
+    world.update(DT, Controls())
+    assert world.slow_left == config.BOSS_INTRO and world.banner == [bosses.BOSSES[0]]
+    scene = PlayScene(TitleScene, "forest", world)
+    scene.draw(pygame.display.get_surface())
+    before = world.time
+    run(world, config.BOSS_INTRO + 0.1)
+    assert world.time - before > config.BOSS_INTRO and world.slow_left <= 0
+    run(world, 0.1)
+    assert world.slow_left <= 0, "each boss is introduced once"
+
+
+def test_quest_outro() -> None:
+    screen = pygame.display.get_surface()
+    scene = PlayScene(TitleScene, "highway", level=0)
+    world = scene.world
+    for i in range(5):
+        world.spawn("walker", world.player.pos + Vector2(150 + i * 40, 0))
+    world.earned, world.quest.done = 120, world.quest.need
+    scene.update(DT)
+    assert world.won and scene.recorded
+    for _ in range(int(1 / DT)):
+        scene.update(DT)
+    assert 0 < len(world.zombies) < 5, "they burst one after another"
+    scene.draw(screen)
+    scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    assert scene.next is None, "not before the figures are shown"
+    for _ in range(int(config.OUTRO_DONE / DT)):
+        scene.update(DT)
+    scene.draw(screen)
+    assert not world.zombies
+    scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert isinstance(scene.next, TitleScene)
+
+
+def test_scores() -> None:
+    scores.file().unlink(missing_ok=True)
+    run_ = {"name": "Mika", "theme": "forest", "mode": 0, "won": False, "wave": 7, "kills": 90, "seconds": 300.0,
+            "tags": 50, "money": 900, "players": 1}
+    assert scores.record(**run_)
+    assert not scores.record(**run_ | {"wave": 3})
+    assert scores.record(**run_ | {"wave": 12, "name": "Ren"})
+    assert [r["wave"] for r in scores.best(0)] == [12, 7, 3]
+    assert scores.record(**run_ | {"mode": 2, "won": True, "seconds": 500.0})
+    assert scores.record(**run_ | {"mode": 2, "won": True, "seconds": 400.0}), "a quest is about speed"
+    assert not scores.record(**run_ | {"mode": 2, "won": False, "seconds": 10.0})
+    assert [r["seconds"] for r in scores.best(2)] == [400.0, 500.0, 10.0]
+    page = ScoresScene(TitleScene)
+    page.draw(pygame.display.get_surface())
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_n, mod=0))
+    page.draft = ""
+    page.handle(pygame.event.Event(pygame.TEXTINPUT, text="Ash"))
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    assert Profile.load().name == "Ash"
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert isinstance(page.next, TitleScene)
+    scores.file().write_bytes(b"not a database")
+    assert scores.best(0) == [] and not scores.record(**run_), "a damaged file is not a crash"
+    scores.file().unlink()
+
+
+def test_coop_quest_over_sockets() -> None:
+    """The host's mode reaches the guest, and both play the same quest on the same map."""
+    real_leave, zerotier.leave = zerotier.leave, lambda: None
+    host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=47655)
+    try:
+        guest = coop.Client("127.0.0.1", "K7QF2M", "survivor", port=47655)
+        until(lambda: len(host.characters) == 2, host.poll)
+        host.theme, host.mode = "highway", 3
+        start = host.start()
+        got: list = []
+        until(lambda: any(m["type"] == "start" for m in got), lambda: got.extend(guest.poll()))
+        at = next(i for i, m in enumerate(got) if m["type"] == "start")
+        ours = CoopPlayScene(TitleScene, host, start)
+        theirs = CoopPlayScene(TitleScene, guest, coop.room(got[at]), got[at + 1:])
+        assert theirs.world.quest.need == 50 and ours.world.map.walls == theirs.world.map.walls
+        ours.world.hold = theirs.world.hold = 0.0
+        for _ in range(120):
+            ours.update(coop.TICK)
+            theirs.update(coop.TICK)
+        until(lambda: theirs.world.checksum() == ours.world.checksum(), lambda: theirs.update(coop.TICK))
+        assert not theirs.lost and ours.turns >= 120
+        theirs.draw(pygame.display.get_surface())
+        ours.session.close()
+    finally:
+        host.close()
+        zerotier.leave = real_leave
+
+
+def test_coop_rejects_nonsense() -> None:
+    good = coop.clean(coop.idle() | {"acts": [["buy_item", "medkit"], ["throw", [1, 2]]]})
+    assert good["acts"] == [["buy_item", "medkit"], ["throw", [1, 2]]]
+    for bad in ({"acts": [["leave", 0]]}, {"acts": [["buy_gun", 99]]}, {"acts": [["buy_gun", -1]]},
+                {"acts": [["reload"]] * 17}, {"aim": [float("nan"), 0]}, {"aim": "xy"}, {"move": [1]}):
+        try:
+            coop.clean(coop.idle() | bad)
+        except coop.BAD:
+            continue
+        raise AssertionError(f"accepted {bad}")
+    assert coop.parse_code(" 1a2b3c4d5e-k7qf2m ") == ("1a2b3c4d5e", "K7QF2M")
+    assert coop.parse_code(coop.join_code("0a0b0c0d0e", coop.new_secret()))
+    assert not coop.parse_code("hello") and not coop.parse_code("1a2b3c4d5e-000000")
+
+
+def until(ready, *steps) -> None:
+    deadline = time.monotonic() + 15
+    while not ready():
+        assert time.monotonic() < deadline, "timed out"
+        for step in steps:
+            step()
+        time.sleep(0.005)
+
+
+def test_coop_over_sockets() -> None:
+    """A real host and guest on this PC, from the code to a disconnect."""
+    screen = pygame.display.get_surface()
+    host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=0)
+    intruder = coop.Client("127.0.0.1", "WRONG2", "survivor", port=host.port)
+    until(lambda: intruder.error, host.poll, intruder.poll)
+    assert intruder.error == "Wrong code" and host.characters == ["survivor"]
+
+    guest = coop.Client("127.0.0.1", "K7QF2M", "juggernaut", port=host.port)
+    heard = []
+    until(lambda: heard, host.poll, lambda: heard.extend(guest.poll()))
+    assert coop.room(heard[0]) == {"theme": "forest", "mode": 0, "characters": ["survivor", "juggernaut"], "you": 1,
+                                   "names": ["Player", "Player"], "ready": [False, False]}
+
+    assert not host.begin_countdown(), "nobody starts over someone who is not ready"
+    guest.send({"type": "ready", "ready": True})
+    until(lambda: host.all_ready, host.poll)
+    assert host.begin_countdown() and not host.counted_down, "three seconds first"
+    guest.send({"type": "ready", "ready": False})
+    until(lambda: host.starts_at is None, host.poll)
+    guest.send({"type": "ready", "ready": True})
+    guest.send({"type": "name", "name": "  Rin\u202e <3!  "})
+    until(lambda: host.all_ready and host.names[1] == "Rin 3", host.poll)
+    assert host.begin_countdown()
+    host.starts_at = 0.0
+    assert host.counted_down
+
+    start = host.start()
+    got = []
+    until(lambda: any(m["type"] == "start" for m in got), lambda: got.extend(guest.poll()))
+    at = next(i for i, m in enumerate(got) if m["type"] == "start")
+    ours = CoopPlayScene(TitleScene, host, start)
+    theirs = CoopPlayScene(TitleScene, guest, coop.room(got[at]), got[at + 1:])
+    assert theirs.names == ["Player", "Rin 3"]
+    assert ours.world.hold == theirs.world.hold == config.BRIEFING, "both read what to do first"
+    ours.world.hold = theirs.world.hold = 0.0
+    assert ours.world.local == 0 and theirs.world.local == 1
+    theirs.act("skip_break")
+    real_leave, zerotier.leave = zerotier.leave, lambda: None  # never touch this PC's ZeroTier
+    for frame in range(240):
+        theirs.fire_pressed = frame % 20 == 0
+        ours.update(coop.TICK)
+        theirs.update(coop.TICK)
+        time.sleep(0.002)
+    until(lambda: theirs.world.checksum() == ours.world.checksum(), lambda: theirs.update(coop.TICK))
+    assert ours.world.wave == 1, "the guest's key press reached the host"
+    assert not theirs.lost, theirs.lost
+    assert theirs.world.checksum() == ours.world.checksum(), "both see the same fight"
+    for scene in (ours, theirs):
+        scene.draw(screen)
+        scene.shop_open = True
+        scene.draw(screen)
+        scene.shop_open, scene.paused = False, True
+        scene.draw(screen)
+        scene.paused = False
+
+    theirs.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    theirs.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    assert not theirs.paused, "Esc opens and closes the menu"
+    theirs.world.players[0].hp = theirs.world.players[1].hp = 0.0
+    theirs.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    assert theirs.next and theirs.session.closed, "leaving from the death screen closes the link"
+    until(lambda: ours.world.players[1].gone, lambda: ours.update(coop.TICK))
+    ours.session.close()
+    zerotier.leave = real_leave
+
+
+def test_coop_menu() -> None:
+    screen = pygame.display.get_surface()
+    saved = zerotier.ready, zerotier.leave
+    zerotier.ready, zerotier.leave = lambda: False, lambda: None
+    try:
+        menu = CoopScene(TitleScene)
+        until(lambda: menu.state == "setup", lambda: menu.update(DT))
+        for state in ("working", "setup", "menu", "code", "error"):
+            menu.state = state
+            menu.draw(screen)
+        menu.host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=0)
+        menu.code, menu.state = "0a0b0c0d0e-K7QF2M", "lobby"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0))
+        menu.draw(screen)
+        assert menu.host.theme == "highway"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_n, mod=0))
+        assert menu.typing
+        menu.draft = ""
+        menu.handle(pygame.event.Event(pygame.TEXTINPUT, text="Mika"))
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        assert menu.host.names == ["Mika"] and Profile.load().name == "Mika"
+        menu.draw(screen)
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        assert menu.countdown == 3 and menu.next is None
+        menu.draw(screen)
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        assert menu.countdown is None and menu.next is None, "the countdown can be called off"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        menu.host.starts_at = 0.0
+        menu.update(DT)
+        assert isinstance(menu.next, CoopPlayScene)
+        menu.next.session.close()
+    finally:
+        zerotier.ready, zerotier.leave = saved
+
+
+def test_names() -> None:
+    assert clean_name("  Ash   the\tBrave_of the North ") == "Ash theBrave_o"
+    assert clean_name("<>/\\") == "" and clean_name(None) == "None"
+    profile = Profile.load()
+    profile.rename("!!!")
+    assert profile.name, "a name with nothing usable in it keeps the old one"
+
+
+def test_zerotier_addresses_and_setup() -> None:
+    assert zerotier.NETWORK == "ffba08ba08000000" and len(zerotier.NETWORK) == 16
+    assert zerotier.host_address("89e92ceee5") == "fcf7:ba08:ba89:e92c:eee5::1"
+    script = zerotier.setup_script(Path("C:/Users/O'Brien/zerotier.token"), Path("C:/Games/My Game/Guntroller.exe"))
+    assert '"' not in script, "it travels inside double quotes"
+    assert "O''Brien" in script and "-Program 'C:" in script and "Get-AuthenticodeSignature" in script
+    calls = []
+    saved = zerotier.api
+    zerotier.api = lambda method, path, patience=5: calls.append((method, path)) or {
+        "address": "89e92ceee5", "assignedAddresses": ["x/40"]}
+    try:
+        assert zerotier.ready() and zerotier.join() == "89e92ceee5"
+        zerotier.leave()
+    finally:
+        zerotier.api = saved
+    assert ("POST", f"/network/{zerotier.NETWORK}") in calls and calls[-1][0] == "DELETE"
+
+
+def test_zerotier_errors() -> None:
+    """A key only administrators can read must not hide what really went wrong, and a busy
+    service is waited for."""
+    folder = Path(tempfile.mkdtemp())
+    (folder / "token").write_text("k")
+    (folder / "authtoken.secret").mkdir()  # reading a folder fails like reading a locked file
+    saved = zerotier.user_token, zerotier._service_folder, zerotier._direct.open, zerotier.api
+    zerotier.user_token, zerotier._service_folder = lambda: folder / "token", lambda: folder
+
+    def busy(*args, **kwargs):
+        raise TimeoutError("timed out")
+
+    zerotier._direct.open = busy
+    try:
+        try:
+            zerotier.api("GET", "/status")
+        except OSError as error:
+            assert isinstance(error, TimeoutError), error
+        answers = iter([TimeoutError(), {}, {"assignedAddresses": ["x"]}, {"address": "89e92ceee5"}])
+
+        def slow(method, path, patience=5):
+            answer = next(answers)
+            if isinstance(answer, OSError):
+                raise answer
+            return answer
+
+        zerotier.api = slow
+        assert zerotier.join() == "89e92ceee5"
+    finally:
+        zerotier.user_token, zerotier._service_folder, zerotier._direct.open, zerotier.api = saved
+
+
+def test_network_waits() -> None:
+    """A loader, nothing clickable, and after the limit the player gets the game back."""
+    screen = pygame.display.get_surface()
+    stopped, dropped = threading.Event(), []
+    task = Task(lambda cancel: cancel.wait(5) and stopped.set(), limit=0.05)
+    until(lambda: task.overdue, lambda: None)
+    task.stop()
+    until(lambda: task.done and stopped.is_set(), lambda: None)
+    late = threading.Event()
+    task = Task(lambda cancel: late.wait(5) and "room", discard=dropped.append)
+    task.stop()
+    late.set()
+    until(lambda: task.done, lambda: None)
+    assert dropped == ["room"] and task.value is None, "a room that opens too late is closed again"
+
+    saved = zerotier.ready, zerotier.join, zerotier.leave
+    left = threading.Event()
+    zerotier.ready = lambda: True
+
+    def never_joins(cancel=None, **_):
+        cancel.wait(5)
+        raise OSError("Stopped")
+
+    zerotier.join = never_joins
+    zerotier.leave = left.set
+    try:
+        menu = CoopScene(TitleScene)
+        until(lambda: menu.state == "menu", lambda: menu.update(DT))
+        menu._create()
+        assert menu.busy
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        menu.draw(screen)
+        assert menu.next is None, "nothing works while it loads"
+        menu.deadline = 0.0
+        menu.update(DT)
+        assert isinstance(menu.next, TitleScene) and "minute" in menu.next.notice
+        menu.next.draw(screen)
+        until(left.is_set, lambda: None)
+
+        left.clear()
+        leaving = Leaving(TitleScene)
+        leaving.draw(screen)
+        until(lambda: leaving.next, lambda: leaving.update(DT))
+        assert left.is_set() and isinstance(leaving.next, TitleScene)
+    finally:
+        zerotier.ready, zerotier.join, zerotier.leave = saved
+
+
+def test_update_gives_up() -> None:
+    screen = pygame.display.get_surface()
+    saved, updates.current = updates.current, updates.Updater()
+    updater = updates.current
+    try:
+        updater.checking, updater.deadline = True, time.monotonic() + 60
+        title = TitleScene()
+        title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c))
+        title.draw(screen)
+        assert title.next is None, "nothing works while it loads"
+        updater.deadline = 0.0
+        title.update(DT)
+        assert not updater.busy
+        updater.offer = updates.newer(release("v9.9.9"), "o/g")
+        updater.state, updater.deadline = "downloading", 0.0
+        title.update(DT)
+        assert not updater.pending and "minute" in updater.notice
+        title.draw(screen)
+    finally:
+        updates.current = saved
 
 
 def main() -> None:

@@ -11,12 +11,19 @@ class Player:
         self.angle = 0.0  # radians, 0 = east
         self.hp = config.PLAYER_HP
         self.armor = 0.0
+        self.max_armor = config.ARMOR_POINTS
+        self.throwables: dict[str, int] = {}
+        self.throw_kind = "frag"  # what G throws
         self.levels: dict[str, int] = {}  # shop upgrades bought
         self.guns = [Gun(WEAPONS[0])]
         self.index = 0
         self.walk_time = 0.0
         self.since_hurt = 99.0
         self.flash = 0.0  # muzzle flash seconds left
+        self.money = 0
+        self.character = None  # set by the World
+        self.repairing = None  # the barricade being nailed
+        self.gone = False  # left a co-op game
 
     @property
     def max_hp(self) -> float:

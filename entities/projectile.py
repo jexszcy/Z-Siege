@@ -60,6 +60,28 @@ class Bolt:
         self.life = 4.0
 
 
+class Thrown:
+    """A grenade, bottle or mine: flies from start to target, then waits out its fuse."""
+
+    def __init__(self, kind: str, start: Vector2, target: Vector2, fuse: float, flight: float) -> None:
+        self.kind = kind  # a throwable key, or "bomblet"
+        self.start, self.target = Vector2(start), Vector2(target)
+        self.pos = Vector2(start)
+        self.fuse, self.flight = fuse, flight
+        self.age = 0.0
+
+
+class Pool:
+    """A patch of ground that hurts: "fire" burns zombies, "toxic" burns the player."""
+
+    def __init__(self, kind: str, pos: Vector2, radius: float, life: float, damage: float,
+                 delay: float = 0.0) -> None:
+        self.kind, self.pos, self.radius = kind, Vector2(pos), radius
+        self.life, self.damage = life, damage  # damage per second
+        self.delay = delay  # warning time before it bites
+        self.tick = 0.0
+
+
 class Pickup:
     """Supplies a zombie left behind: kind "ammo" or "med"."""
 

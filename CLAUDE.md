@@ -8,17 +8,34 @@ Top-down 2D zombie survival for Windows. Design: `SPEC.md`.
 ## Point of view (art)
 
 The game is seen from **straight above**. Every creature (survivors, zombies, special zombies, bosses)
-is drawn as a camera directly overhead would see it, facing right:
+is drawn **standing upright** as a camera directly overhead would see it, facing right, like the
+survivor sprites:
 
-- top of the head and the back only; no face in profile, no chest, no side of the body
-- roughly mirror-symmetrical top to bottom: a shoulder and arm on each side of the head
-- legs straight back, mostly hidden under the torso; never a side-view running pose
+- the top of the head sits in the middle of the body, a shoulder and arm on each side of it
+- arms reach forward; chest, hips and legs are hidden underneath the shoulders
+- not longer (left to right) than it is wide (top to bottom)
+- never legs trailing behind (it reads as crawling), never a face in profile or a side-view pose
 
-Look at every new sheet against these three points before using it.
+Look at every new sheet against these points before using it. A survivor sheet makes a good camera
+reference in Flow.
 
 All art comes from Google Flow. Never draw or composite new art in code; `tools/build_art.py` only
 cuts, sizes and animates the pictures in `art/raw/`. Generate only in the game's Flow project:
 https://flow.google.com/project/96e81bb1-9cc8-4126-be72-5e4699878b02
+
+## Performance and waiting
+
+Optimization comes before new features: the target is 60 fps on a dual core with integrated graphics.
+Measure before and after anything that runs every frame.
+
+Anything that talks to the network goes through `systems.tasks.Task` (60 s limit) with a loader from
+`ui/loader.py` and takes no input meanwhile. Nothing slow runs on the game's thread.
+
+## Co-op
+
+Every machine runs the same simulation and only key presses travel, so simulation code must be
+deterministic: randomness only from `World.rng`, no wall clock, no iteration over sets of strings.
+Player actions go through `World.act`. `test_coop_is_deterministic` guards this.
 
 ## Branches and releases
 
@@ -26,7 +43,8 @@ https://flow.google.com/project/96e81bb1-9cc8-4126-be72-5e4699878b02
   on it directly.
 - `staging`: finished features are merged here and conflicts fixed.
 - `feature/<name>`: one per feature asked for, branched from `main`. Commit as often as needed.
-  Keep it until its work has been pushed to `staging`.
+  Keep it until its work has been pushed to `staging`. A feature that needs another one not yet in
+  `main` is branched from that feature, and they are pushed in that order.
 
 **Push a feature** (when the user asks):
 

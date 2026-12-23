@@ -63,14 +63,17 @@ def music() -> list[float]:
 
 
 SOUNDS = {
-    "Pistol": lambda: gunshot(0.22, 220, 0.85),
-    "SMG": lambda: gunshot(0.12, 260, 0.45),
-    "Shotgun": lambda: gunshot(0.4, 130, 0.75),
-    "Assault rifle": lambda: gunshot(0.2, 180, 0.6),
-    "Sniper rifle": lambda: gunshot(0.55, 110, 0.8),
-    "Jack Shotgun": lambda: gunshot(0.26, 140, 0.7),
-    "Flamethrower": lambda: noise(0.16, 0.22, 1.5, 0.86),
-    "RPG": lambda: mix(noise(0.6, 0.6, 3, 0.7), tone(0.5, 90, 320, 0.3, 2)),
+    "pistol": lambda: gunshot(0.22, 220, 0.85),
+    "duals": lambda: gunshot(0.16, 240, 0.65),
+    "deagle": lambda: gunshot(0.32, 150, 0.95),
+    "magnum": lambda: gunshot(0.42, 120, 0.9),
+    "smg": lambda: gunshot(0.12, 260, 0.45),
+    "shotgun": lambda: gunshot(0.4, 130, 0.75),
+    "rifle": lambda: gunshot(0.2, 180, 0.6),
+    "sniper": lambda: gunshot(0.55, 110, 0.8),
+    "jack_shotgun": lambda: gunshot(0.26, 140, 0.7),
+    "flamethrower": lambda: noise(0.16, 0.22, 1.5, 0.86),
+    "rpg": lambda: mix(noise(0.6, 0.6, 3, 0.7), tone(0.5, 90, 320, 0.3, 2)),
     "bolt": lambda: mix(tone(0.25, 620, 240, 0.3, 4), noise(0.12, 0.12, 4, 0.5)),
     "summon": lambda: mix(tone(0.7, 130, 390, 0.3, 2), tone(0.7, 134, 398, 0.25, 2)),
     "charge": lambda: mix(tone(0.55, 90, 190, 0.5, 1.5), noise(0.55, 0.25, 2, 0.93)),
@@ -89,6 +92,11 @@ SOUNDS = {
     "deny": lambda: mix(tone(0.12, 160, 150, 0.4, 2), after(0.14, tone(0.18, 120, 100, 0.45, 2))),
     "buy": lambda: mix(tone(0.12, 880, 880, 0.3, 3), after(0.09, tone(0.2, 1320, 1320, 0.3, 4))),
     "wave": lambda: mix(tone(0.9, 110, 108, 0.45, 1.5), tone(0.9, 165, 160, 0.3, 1.5)),
+    "throw": lambda: noise(0.14, 0.25, 3, 0.8),
+    "arm": lambda: mix(tone(0.05, 900, 900, 0.3, 3), after(0.12, tone(0.08, 1200, 1200, 0.3, 4))),
+    "shatter": lambda: mix(noise(0.25, 0.6, 6, 0.1), after(0.05, noise(0.6, 0.45, 2, 0.85))),
+    "roar": lambda: mix(tone(1.1, 120, 55, 0.6, 1.5), tone(1.1, 127, 60, 0.45, 1.5), noise(1.1, 0.35, 2, 0.95)),
+    "slam": lambda: mix(noise(0.5, 0.7, 5, 0.93), tone(0.45, 80, 30, 0.7, 4)),
     "music": music,
 }
 

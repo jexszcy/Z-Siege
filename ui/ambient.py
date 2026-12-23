@@ -10,6 +10,7 @@ from functools import cache
 import pygame
 from pygame import Vector2
 
+import config
 from engine import asset_manager as assets
 from maps.generator import CENTRE, TILE, GameMap
 from ui.camera import Camera
@@ -235,6 +236,8 @@ class Ambient:
 
     def draw(self, screen: pygame.Surface, camera: Camera, layer: list) -> None:
         t = pygame.time.get_ticks() / 1000
+        x, y = camera.target
+        wide, tall = (camera.half.x + 300) / config.ZOOM, (camera.half.y + 300) / config.ZOOM
         for effect, pos, phase in layer:
-            if camera.sees(pos, 300):
+            if abs(pos.x - x) < wide and abs(pos.y - y) < tall:  # a quest map has thousands
                 effect(screen, camera.to_screen(pos), t, phase)

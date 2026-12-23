@@ -5,10 +5,9 @@ from pygame import Vector2
 
 import config
 from engine import asset_manager as assets
-from systems import waves
+from systems import bosses, throwables, waves
 from systems.world import World
 from ui.camera import HALF, Camera
-from ui.shop import GUN_ICONS
 from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, draw_bar,
                         draw_stars, draw_text, plate)
 
@@ -24,18 +23,26 @@ def _vitals(screen: pygame.Surface, world: World) -> None:
     plate(screen, VITALS, SEE_THROUGH)
     for y, label, value, limit, color in (
         (34, "Health", player.hp, player.max_hp, BLOOD if player.hp > 35 else ALERT),
-        (58, "Armor", player.armor, config.ARMOR_POINTS, ARMOR),
+        (58, "Armor", player.armor, player.max_armor, ARMOR),
     ):
         draw_text(screen, label, 21, (30, y), DIM, "midleft")
         draw_bar(screen, (90, y - 6, 160, 12), value / limit, color)
         draw_text(screen, f"{math.ceil(value)}", 22, (294, y), BONE, "midright")
     draw_text(screen, f"${world.money}", 32, (30, 96), AMBER, "midleft", "title")
+    tags = draw_text(screen, f"+{world.tags}", 26, (294, 96), BONE, "midright")
+    picture = assets.icon("tags", 28, 28)
+    screen.blit(picture, picture.get_rect(midright=(tags.left - 4, 96)))
 
 
 def _wave(screen: pygame.Surface, world: World) -> None:
     plate(screen, WAVE, SEE_THROUGH)
-    if world.in_wave:
+    if world.quest:
+        title, note = world.quest.objective(world)
+        plate(screen, WAVE.inflate(160, 0), SEE_THROUGH)
+    elif world.in_wave:
         title, note = f"WAVE {world.wave}", f"{world.remaining} zombies left"
+        if world.boss_due:
+            note += "  ·  boss coming"
         if waves.tier(world.wave):
             title += f"  ·  RAGE {waves.tier(world.wave)}"
     else:
@@ -49,7 +56,7 @@ def _gun(screen: pygame.Surface, world: World) -> None:
     player = world.player
     gun = player.gun
     plate(screen, GUN, SEE_THROUGH)
-    picture = assets.icon(GUN_ICONS[gun.spec.name], 136, 52)
+    picture = assets.icon(gun.spec.key, 136, 52)
     screen.blit(picture, picture.get_rect(center=(GUN.x + 84, GUN.y + 42)))
     draw_text(screen, gun.spec.name, 23, (GUN.x + 84, GUN.y + 80), BONE)
     draw_stars(screen, GUN.x + 55, GUN.y + 98, gun.stars, 5)
@@ -69,20 +76,49 @@ def _gun(screen: pygame.Surface, world: World) -> None:
 
 
 def _slots(screen: pygame.Surface, world: World) -> None:
-    """Owned guns, numbered for the 1-5 keys."""
+    """Owned guns, numbered for the number keys (0 is the tenth; the wheel reaches them all)."""
     for i, gun in enumerate(world.player.guns):
-        rect = pygame.Rect(16 + i * 84, config.HEIGHT - 72, 78, 56)
+        rect = pygame.Rect(16 + i * 82, config.HEIGHT - 72, 76, 56)
         current = i == world.player.index
         plate(screen, rect, (*RAISED, 235) if current else SEE_THROUGH, AMBER if current else EDGE, 3 if current else 2, 8)
-        picture = assets.icon(GUN_ICONS[gun.spec.name], 62, 28)
+        picture = assets.icon(gun.spec.key, 62, 28)
         screen.blit(picture, picture.get_rect(center=(rect.centerx, rect.y + 33)))
-        draw_text(screen, str(i + 1), 19, (rect.x + 9, rect.y + 12), AMBER if current else DIM, "midleft")
+        if i < 10:
+            draw_text(screen, str((i + 1) % 10), 19, (rect.x + 9, rect.y + 12), AMBER if current else DIM, "midleft")
+
+
+def _throwable(screen: pygame.Surface, world: World) -> None:
+    player = world.player
+    count = player.throwables.get(player.throw_kind, 0)
+    if not count:
+        return
+    rect = pygame.Rect(GUN.x, GUN.y - 60, GUN.width, 54)
+    plate(screen, rect, SEE_THROUGH)
+    picture = assets.icon(player.throw_kind, 44, 44)
+    screen.blit(picture, picture.get_rect(center=(rect.x + 34, rect.centery)))
+    draw_text(screen, f"{throwables.BY_KEY[player.throw_kind].name}  x{count}", 22, (rect.x + 66, rect.y + 18),
+              BONE, "midleft")
+    draw_text(screen, "G use    F switch", 19, (rect.x + 66, rect.y + 40), DIM, "midleft")
+
+
+def _boss_bar(screen: pygame.Surface, world: World) -> None:
+    boss = world.boss
+    if not boss:
+        return
+    rect = pygame.Rect(config.WIDTH // 2 - 260, WAVE.bottom + 8, 520, 46)
+    plate(screen, rect, SEE_THROUGH, ALERT if boss.raged else EDGE)
+    title = boss.boss.title.upper() + ("  ·  ENRAGED" if boss.raged else "")
+    draw_text(screen, title, 24, (rect.centerx, rect.y + 15), ALERT if boss.raged else BONE, face="title")
+    bar = (rect.x + 20, rect.y + 31, rect.width - 40, 9)
+    draw_bar(screen, bar, boss.hp / boss.max_hp, (255, 90, 30) if boss.raged else BLOOD)
+    mark = bar[0] + round(bar[2] * bosses.RAGE_AT)  # where the rage starts
+    pygame.draw.line(screen, BONE, (mark, bar[1] - 2), (mark, bar[1] + bar[3] + 2), 2)
 
 
 def _rage_banner(screen: pygame.Surface, world: World) -> None:
     """Say what just changed, the first seconds of every fifth wave."""
     wave = world.wave
-    if not (world.in_wave and world.wave_time < 4.0 and waves.tier(wave) > waves.tier(max(1, wave - 1))):
+    if world.quest or not (world.in_wave and world.wave_time < 4.0 and waves.tier(wave) > waves.tier(max(1, wave - 1))):
         return
     gained = [round((scale(wave) / scale(wave - 1) - 1) * 100)
               for scale in (waves.hp_scale, waves.speed_scale, waves.damage_scale)]
@@ -99,7 +135,10 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
     _rage_banner(screen, world)
     _gun(screen, world)
     _slots(screen, world)
-    draw_text(screen, "B shop    Esc pause    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
+    _throwable(screen, world)
+    _boss_bar(screen, world)
+    escape = "menu" if len(world.players) > 1 else "pause"
+    draw_text(screen, f"B shop    Esc {escape}    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
 
 
 def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:
@@ -108,14 +147,26 @@ def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:
         where = Vector2(barricade.rect.center)
         if not barricade.alarm or camera.sees(where, 0):
             continue
-        toward = camera.on_screen(where) - HALF
-        toward *= min((HALF.x - 60) / max(abs(toward.x), 1), (HALF.y - 90) / max(abs(toward.y), 1))
-        tip = HALF + toward
-        forward = toward.normalize()
-        side = Vector2(-forward.y, forward.x)
-        points = [tip + forward * 18, tip - forward * 12 + side * 16, tip - forward * 12 - side * 16]
-        pygame.draw.polygon(screen, BLOOD, points)
-        pygame.draw.polygon(screen, INK, points, 2)
+        _arrow(screen, camera.on_screen(where) - HALF, BLOOD)
+
+
+def draw_objective(screen: pygame.Surface, world: World, camera: Camera) -> None:
+    """A green arrow toward what to do next, while it is off screen."""
+    where = world.quest.target(world) if world.quest else None
+    if where is None or camera.sees(where, -40):
+        return
+    _arrow(screen, camera.on_screen(where) - HALF, (110, 220, 130))
+
+
+def _arrow(screen: pygame.Surface, toward: Vector2, colour: tuple) -> None:
+    """At the screen edge, pointing the way."""
+    toward = toward * min((HALF.x - 60) / max(abs(toward.x), 1), (HALF.y - 90) / max(abs(toward.y), 1))
+    tip = HALF + toward
+    forward = toward.normalize()
+    side = Vector2(-forward.y, forward.x)
+    points = [tip + forward * 18, tip - forward * 12 + side * 16, tip - forward * 12 - side * 16]
+    pygame.draw.polygon(screen, colour, points)
+    pygame.draw.polygon(screen, INK, points, 2)
 
 
 def draw_crosshair(screen: pygame.Surface, world: World, mouse: Vector2, camera: Camera) -> None:
