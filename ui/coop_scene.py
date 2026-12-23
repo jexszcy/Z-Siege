@@ -33,6 +33,7 @@ class CoopPlayScene(PlayScene):
         super().__init__(back, theme, world)
         self.session = session
         self.hosting = isinstance(session, coop.Host)
+        self.names = start["names"]
         self.backlog = list(backlog)  # messages that came in with the start
         self.queue: deque = deque()  # a guest's turns still to be played
         self.acts: list = []
@@ -160,7 +161,7 @@ class CoopPlayScene(PlayScene):
                 if mate is world.player or mate.hp <= 0:
                     continue
                 head = camera.on_screen(mate.pos) - (0, 58)
-                draw_text(screen, f"P{number + 1}", 22, head, BONE)
+                draw_text(screen, self.names[number], 22, head, BONE)
                 draw_bar(screen, (head.x - 24, head.y + 12, 48, 5), mate.hp / mate.max_hp, ALERT)
             if world.player.hp <= 0:
                 draw_text(screen, "You are down. You get up when the wave is cleared.", 30, (MIDDLE, 180), AMBER)

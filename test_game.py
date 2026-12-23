@@ -24,7 +24,7 @@ from entities.zombie import KINDS
 from maps.generator import GameMap
 from systems.pathfinding import flow_field
 from systems import bosses, characters, coop, throwables, updates, waves, zerotier
-from systems.profile import Profile
+from systems.profile import Profile, clean_name
 from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
 from ui.game_scene import PlayScene
@@ -1194,13 +1194,29 @@ def test_coop_over_sockets() -> None:
     guest = coop.Client("127.0.0.1", "K7QF2M", "juggernaut", port=host.port)
     heard = []
     until(lambda: heard, host.poll, lambda: heard.extend(guest.poll()))
-    assert coop.room(heard[0]) == {"theme": "forest", "characters": ["survivor", "juggernaut"], "you": 1}
+    assert coop.room(heard[0]) == {"theme": "forest", "characters": ["survivor", "juggernaut"], "you": 1,
+                                   "names": ["Player", "Player"], "ready": [False, False]}
+
+    assert not host.begin_countdown(), "nobody starts over someone who is not ready"
+    guest.send({"type": "ready", "ready": True})
+    until(lambda: host.all_ready, host.poll)
+    assert host.begin_countdown() and not host.counted_down, "three seconds first"
+    guest.send({"type": "ready", "ready": False})
+    until(lambda: host.starts_at is None, host.poll)
+    guest.send({"type": "ready", "ready": True})
+    guest.send({"type": "name", "name": "  Rin\u202e <3!  "})
+    until(lambda: host.all_ready and host.names[1] == "Rin 3", host.poll)
+    assert host.begin_countdown()
+    host.starts_at = 0.0
+    assert host.counted_down
 
     start = host.start()
     got = []
-    until(lambda: got, lambda: got.extend(guest.poll()))
+    until(lambda: any(m["type"] == "start" for m in got), lambda: got.extend(guest.poll()))
+    at = next(i for i, m in enumerate(got) if m["type"] == "start")
     ours = CoopPlayScene(TitleScene, host, start)
-    theirs = CoopPlayScene(TitleScene, guest, coop.room(got[0]), got[1:])
+    theirs = CoopPlayScene(TitleScene, guest, coop.room(got[at]), got[at + 1:])
+    assert theirs.names == ["Player", "Rin 3"]
     assert ours.world.local == 0 and theirs.world.local == 1
     theirs.act("skip_break")
     real_leave, zerotier.leave = zerotier.leave, lambda: None  # never touch this PC's ZeroTier
@@ -1247,11 +1263,33 @@ def test_coop_menu() -> None:
         menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0))
         menu.draw(screen)
         assert menu.host.theme == "highway"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_n, mod=0))
+        assert menu.typing
+        menu.draft = ""
+        menu.handle(pygame.event.Event(pygame.TEXTINPUT, text="Mika"))
         menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        assert menu.host.names == ["Mika"] and Profile.load().name == "Mika"
+        menu.draw(screen)
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        assert menu.countdown == 3 and menu.next is None
+        menu.draw(screen)
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        assert menu.countdown is None and menu.next is None, "the countdown can be called off"
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        menu.host.starts_at = 0.0
+        menu.update(DT)
         assert isinstance(menu.next, CoopPlayScene)
         menu.next.session.close()
     finally:
         zerotier.ready, zerotier.leave = saved
+
+
+def test_names() -> None:
+    assert clean_name("  Ash   the\tBrave_of the North ") == "Ash theBrave_o"
+    assert clean_name("<>/\\") == "" and clean_name(None) == "None"
+    profile = Profile.load()
+    profile.rename("!!!")
+    assert profile.name, "a name with nothing usable in it keeps the old one"
 
 
 def test_zerotier_addresses_and_setup() -> None:

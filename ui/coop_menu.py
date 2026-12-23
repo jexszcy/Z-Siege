@@ -1,5 +1,6 @@
 """Co-op: set up ZeroTier, create or join a room, wait in the lobby."""
 
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -9,10 +10,10 @@ import pygame
 import config
 from engine.scene_manager import Scene
 from systems import coop, zerotier
-from systems.characters import BY_NAME, ROSTER
-from systems.profile import Profile
+from systems.characters import ROSTER
+from systems.profile import NAME_LENGTH, Profile, clean_name
 from systems.tasks import LIMIT, Task
-from ui import loader
+from ui import loader, lobby
 from ui.coop_scene import CoopPlayScene
 from ui.widgets import ALERT, AMBER, BONE, DIM, INK, button, draw_text, plate, wrap
 
@@ -20,27 +21,25 @@ MIDDLE = config.WIDTH // 2
 FIRST = pygame.Rect(MIDDLE - 200, 420, 400, 56)
 SECOND = pygame.Rect(MIDDLE - 200, 490, 400, 56)
 BACK = pygame.Rect(MIDDLE - 200, 640, 400, 46)
-MAP_ROW = pygame.Rect(MIDDLE - 200, 462, 400, 40)
-SURVIVOR_ROW = pygame.Rect(MIDDLE - 200, 508, 400, 40)
-START = pygame.Rect(MIDDLE - 200, 566, 400, 56)
 GAVE_UP = "Gave up after a minute. Check your internet connection and try again."
 
 
-def open_room(character: str, cancel: threading.Event) -> tuple:
+def open_room(character: str, name: str, cancel: threading.Event) -> tuple:
     node = zerotier.join(cancel=cancel)
     secret = coop.new_secret()
     deadline = time.monotonic() + 15  # the new address takes a moment to be usable
     while True:
         try:
-            return coop.Host(zerotier.host_address(node), secret, character), coop.join_code(node, secret)
+            return (coop.Host(zerotier.host_address(node), secret, character, name=name),
+                    coop.join_code(node, secret))
         except OSError:
             if time.monotonic() > deadline or cancel.wait(0.5):
                 raise
 
 
-def enter_room(node: str, secret: str, character: str, cancel: threading.Event) -> coop.Client:
+def enter_room(node: str, secret: str, character: str, name: str, cancel: threading.Event) -> coop.Client:
     zerotier.join(cancel=cancel)
-    return coop.Client(zerotier.host_address(node), secret, character)
+    return coop.Client(zerotier.host_address(node), secret, character, name=name)
 
 
 class CoopScene(Scene):
@@ -51,6 +50,9 @@ class CoopScene(Scene):
         self.client: coop.Client | None = None
         self.code = ""  # the room's, or what is being typed
         self.lobby: dict | None = None  # what the host last told us
+        self.counting: float | None = None  # a guest's copy of the countdown: when it ends
+        self.draft = ""  # the name being typed
+        self.before = "menu"  # where naming returns to
         self.note = ""
         self.task: Task | None = None
         self.then: Callable = lambda value: None
@@ -63,7 +65,7 @@ class CoopScene(Scene):
 
     @property
     def typing(self) -> bool:
-        return self.state == "code"
+        return self.state in ("code", "name")
 
     @property
     def busy(self) -> bool:
@@ -84,7 +86,7 @@ class CoopScene(Scene):
         for session in (self.host, self.client):
             if session:
                 session.close()
-        self.host = self.client = self.lobby = None
+        self.host = self.client = self.lobby = self.counting = None
 
     def _leave(self, then: Callable[[], Scene]) -> None:
         self._drop()
@@ -130,8 +132,8 @@ class CoopScene(Scene):
             self.host, self.code = room
             self._go("lobby")
 
-        character, self.joined = self.profile.chosen, True
-        self._do("Opening your room...", lambda cancel: open_room(character, cancel), opened,
+        character, name, self.joined = self.profile.chosen, self.profile.name, True
+        self._do("Opening your room...", lambda cancel: open_room(character, name, cancel), opened,
                  discard=lambda room: room[0].close())
 
     def _join(self) -> None:
@@ -146,8 +148,8 @@ class CoopScene(Scene):
             self._go("lobby")
             self.deadline = deadline
 
-        character, self.joined = self.profile.chosen, True
-        self._do("Connecting...", lambda cancel: enter_room(*parsed, character, cancel), connected,
+        character, name, self.joined = self.profile.chosen, self.profile.name, True
+        self._do("Connecting...", lambda cancel: enter_room(*parsed, character, name, cancel), connected,
                  discard=lambda client: client.close())
 
     def _survivor(self, step: int) -> None:
@@ -166,28 +168,70 @@ class CoopScene(Scene):
             self.host.theme = themes[(themes.index(self.host.theme) + step) % len(themes)]
             self.host.announce()
 
+    def _rename(self) -> None:
+        self.before, self.draft = self.state, self.profile.name
+        self._go("name")
+
+    def _named(self) -> None:
+        if clean_name(self.draft):
+            self.profile.rename(self.draft)
+            if self.host:
+                self.host.names[0] = self.profile.name
+                self.host.announce()
+            elif self.client:
+                self.client.send({"type": "name", "name": self.profile.name})
+        self._go(self.before)
+
+    def _toggle_ready(self) -> None:
+        if self.client and self.lobby:
+            ready = not self.lobby["ready"][self.lobby["you"]]
+            self.lobby["ready"][self.lobby["you"]] = ready  # shown at once; the host confirms
+            self.client.send({"type": "ready", "ready": ready})
+            if not ready:
+                self.counting = None
+
     def _start(self) -> None:
-        if self.host:
-            loader.flash("Building the map...")
-            host, self.host = self.host, None
-            self.next = CoopPlayScene(self.back, host, host.start())
+        if self.host and not self.host.begin_countdown():
+            self.note = "Not everyone is ready"
+
+    @property
+    def countdown(self) -> int | None:
+        """Seconds left to show, while a countdown is running."""
+        ends = self.host.starts_at if self.host else self.counting
+        return None if ends is None else math.ceil(ends - time.monotonic())
 
     # -- input -----------------------------------------------------------
 
     def handle(self, event: pygame.event.Event) -> None:
         if self.busy:
             return
+        if self.countdown is not None:  # only calling it off works now
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_r):
+                if self.host:
+                    self.host.cancel()
+                else:
+                    self._toggle_ready()
+            return
         if event.type == pygame.KEYDOWN:
             self._key(event)
         elif event.type == pygame.TEXTINPUT and self.state == "code":
             self.code = (self.code + event.text.upper().strip())[:20]
+        elif event.type == pygame.TEXTINPUT and self.state == "name":
+            self.draft = (self.draft + event.text)[:NAME_LENGTH]
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self._click(event.pos)
 
     def _key(self, event: pygame.event.Event) -> None:
         key, state = event.key, self.state
         enter = key in (pygame.K_RETURN, pygame.K_KP_ENTER)
-        if key == pygame.K_ESCAPE:
+        if state == "name":
+            if enter:
+                self._named()
+            elif key == pygame.K_ESCAPE:
+                self._go(self.before)
+            elif key == pygame.K_BACKSPACE:
+                self.draft = self.draft[:-1]
+        elif key == pygame.K_ESCAPE:
             if state == "code":
                 self._go("menu")
             elif state == "error" and self.joined:
@@ -199,6 +243,8 @@ class CoopScene(Scene):
                 self._leave(self.back)
         elif state == "setup" and enter:
             self._install()
+        elif state == "menu" and key == pygame.K_n:
+            self._rename()
         elif state == "code":
             if enter:
                 self._join()
@@ -208,7 +254,11 @@ class CoopScene(Scene):
                 self.code = pygame.scrap.get_text().strip().upper()[:20]
         elif state == "lobby":
             if enter:
-                self._start()
+                self._start() if self.host else self._toggle_ready()
+            elif key == pygame.K_r:
+                self._toggle_ready()
+            elif key == pygame.K_n:
+                self._rename()
             elif key in (pygame.K_LEFT, pygame.K_RIGHT):
                 self._survivor(-1 if key == pygame.K_LEFT else 1)
             elif key in (pygame.K_UP, pygame.K_DOWN):
@@ -218,7 +268,7 @@ class CoopScene(Scene):
                 self.note = "Code copied"
 
     def _click(self, pos: tuple) -> None:
-        if BACK.collidepoint(pos):
+        if BACK.collidepoint(pos) and self.state != "name":
             self._leave(self.back)
         elif self.state == "setup" and FIRST.collidepoint(pos):
             self._install()
@@ -227,15 +277,21 @@ class CoopScene(Scene):
         elif self.state == "menu" and SECOND.collidepoint(pos):
             self.code = ""
             self._go("code")
+        elif self.state == "menu" and lobby.RENAME.collidepoint(pos):
+            self._rename()
+        elif self.state == "name" and SECOND.collidepoint(pos):
+            self._named()
         elif self.state == "code" and SECOND.collidepoint(pos):
             self._join()
         elif self.state == "lobby":
-            if MAP_ROW.collidepoint(pos):
-                self._map(1)
-            elif SURVIVOR_ROW.collidepoint(pos):
-                self._survivor(1)
-            elif START.collidepoint(pos):
-                self._start()
+            if lobby.ME_PREV.collidepoint(pos) or lobby.ME_NEXT.collidepoint(pos):
+                self._survivor(-1 if lobby.ME_PREV.collidepoint(pos) else 1)
+            elif lobby.MAP_PREV.collidepoint(pos) or lobby.MAP_NEXT.collidepoint(pos):
+                self._map(-1 if lobby.MAP_PREV.collidepoint(pos) else 1)
+            elif lobby.RENAME.collidepoint(pos):
+                self._rename()
+            elif lobby.GO.collidepoint(pos):
+                self._start() if self.host else self._toggle_ready()
 
     # -- the lobby -------------------------------------------------------
 
@@ -251,6 +307,10 @@ class CoopScene(Scene):
                 self.then(task.value)
         if self.host:
             self.host.poll()
+            if self.host.counted_down:
+                loader.flash("Building the map...")
+                host, self.host = self.host, None
+                self.next = CoopPlayScene(self.back, host, host.start())
         elif self.client:
             self._hear()
 
@@ -260,6 +320,10 @@ class CoopScene(Scene):
             try:
                 if message.get("type") == "lobby":
                     self.lobby = coop.room(message)
+                elif message.get("type") == "countdown":
+                    self.counting = time.monotonic() + coop.COUNTDOWN
+                elif message.get("type") == "cancel":
+                    self.counting = None
                 elif message.get("type") == "start":
                     start = coop.room(message)
                     loader.flash("Building the map...")
@@ -279,13 +343,16 @@ class CoopScene(Scene):
         pygame.mouse.set_visible(True)
         mouse = pygame.mouse.get_pos()
         screen.fill(INK)
-        draw_text(screen, "CO-OP", 80, (MIDDLE, 80), BONE, face="title")
+        draw_text(screen, "CO-OP", 48, (MIDDLE, 40), BONE, face="title")
         if self.busy:
             loader.draw_loader(screen, self.note if self.state == "working" else "Looking for the room...",
                                self.progress)
             return
         getattr(self, f"_draw_{self.state}")(screen, mouse)
-        button(screen, BACK, "Back to title", "plain", mouse)
+        if self.state != "name":
+            button(screen, BACK, "Back to title", "plain", mouse)
+        if self.countdown is not None:
+            lobby.draw_countdown(screen, self.countdown, bool(self.host))
 
     def _text(self, screen: pygame.Surface, message: str, y: int, color: tuple = BONE) -> None:
         for i, line in enumerate(wrap(message, 760, 30)):
@@ -305,6 +372,13 @@ class CoopScene(Scene):
         self._text(screen, "Your PC hosts the room you create. Friends join with its code.", 260, DIM)
         button(screen, FIRST, "Create a room", "primary", mouse)
         button(screen, SECOND, "Join with a code", "plain", mouse)
+        button(screen, lobby.RENAME, f"Your name: {self.profile.name}   (N to change)", "plain", mouse)
+
+    def _draw_name(self, screen: pygame.Surface, mouse: tuple) -> None:
+        self._text(screen, "Type the name your friends will see", 240, DIM)
+        plate(screen, pygame.Rect(MIDDLE - 260, 320, 520, 70))
+        draw_text(screen, self.draft + "_", 46, (MIDDLE, 355), AMBER, face="title")
+        button(screen, SECOND, "Save  (Enter)", "primary", mouse)
 
     def _draw_code(self, screen: pygame.Surface, mouse: tuple) -> None:
         self._text(screen, "Type the room code, or paste it with Ctrl+V", 240, DIM)
@@ -315,22 +389,7 @@ class CoopScene(Scene):
         button(screen, SECOND, "Join  (Enter)", "primary", mouse)
 
     def _draw_lobby(self, screen: pygame.Surface, mouse: tuple) -> None:
-        if self.host:
-            theme, characters, you = self.host.theme, self.host.characters, 0
-            draw_text(screen, "Room code  (C copies it)", 24, (MIDDLE, 150), DIM)
-            draw_text(screen, self.code, 52, (MIDDLE, 196), AMBER, face="title")
-        else:
-            theme, characters, you = self.lobby["theme"], self.lobby["characters"], self.lobby["you"]
-            draw_text(screen, "Waiting for the host to start", 30, (MIDDLE, 180), AMBER)
-        plate(screen, pygame.Rect(MIDDLE - 260, 244, 520, 200))
-        for i in range(coop.MAX_PLAYERS):
-            here = i < len(characters)
-            who = f"Player {i + 1}{' (you)' if i == you else ''}: {BY_NAME[characters[i]].name}" if here else "Empty"
-            draw_text(screen, who, 30, (MIDDLE, 276 + i * 44), BONE if here else DIM)
-        button(screen, MAP_ROW, f"Map: {config.THEMES[theme]}" + ("  (Up/Down)" if self.host else ""),
-               "plain" if self.host else "off", mouse)
-        button(screen, SURVIVOR_ROW, f"You: {BY_NAME[self.profile.chosen].name}  (Left/Right)", "plain", mouse)
-        if self.host:
-            button(screen, START, "Start  (Enter)", "primary", mouse)
-            if self.note:
-                draw_text(screen, self.note, 22, (MIDDLE, 228), DIM)
+        room = self.lobby if not self.host else {
+            "theme": self.host.theme, "characters": self.host.characters, "names": self.host.names,
+            "ready": self.host.ready, "you": 0}
+        lobby.draw_lobby(screen, mouse, room, self.code, bool(self.host), self.note)

@@ -17,6 +17,7 @@ import config
 import version
 from systems import items, net, throwables
 from systems.characters import BY_NAME
+from systems.profile import clean_name
 from systems.weapons import WEAPONS
 from systems.world import Controls, World
 
@@ -25,6 +26,7 @@ MAX_PLAYERS = 4
 TICK = 1 / 60  # one turn, one simulation step: as smooth as playing alone
 CHECK_EVERY = 60  # turns between checksums
 SILENCE = 20.0  # seconds without a word before a link is given up
+COUNTDOWN = 3.0  # seconds between everyone being ready and the map
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # nothing that reads as something else
 UNREACHABLE = "Could not reach the room. Check the code, and that the host still has it open."
 
@@ -105,12 +107,17 @@ BAD = (KeyError, TypeError, ValueError)
 def room(message: dict) -> dict:
     """The lobby or start message from a host, checked."""
     theme, characters, you = message["theme"], list(message["characters"]), message["you"]
+    names, ready = list(message["names"]), list(message.get("ready", ()))
     if theme not in config.THEMES or not 0 < len(characters) <= MAX_PLAYERS or type(you) is not int \
-            or not 0 <= you < len(characters) or any(c not in BY_NAME for c in characters):
+            or not 0 <= you < len(characters) or any(c not in BY_NAME for c in characters) \
+            or len(names) != len(characters):
         raise ValueError("bad room")
-    checked = {"theme": theme, "characters": characters, "you": you}
+    checked = {"theme": theme, "characters": characters, "you": you,
+               "names": [clean_name(n) or f"Player {i + 1}" for i, n in enumerate(names)]}
     if message["type"] == "start":
         checked["seed"] = int(_number(message["seed"], 2 ** 32))
+    else:
+        checked["ready"] = [bool(r) for r in ready] + [False] * (len(characters) - len(ready))
     return checked
 
 
@@ -131,7 +138,7 @@ def apply(world: World, inputs: list) -> None:
 # -- the two ends ---------------------------------------------------------------
 
 class Host:
-    def __init__(self, address: str, secret: str, character: str, port: int = PORT) -> None:
+    def __init__(self, address: str, secret: str, character: str, port: int = PORT, name: str = "Player") -> None:
         """Listens on one address only: in play, the ZeroTier one. Raises OSError."""
         self.server = socket.create_server((address, port), family=socket.AF_INET6 if ":" in address
                                            else socket.AF_INET, backlog=8)
@@ -139,6 +146,9 @@ class Host:
         self.secret = secret
         self.theme = next(iter(config.THEMES))
         self.characters = [character]
+        self.names = [name]
+        self.ready = [False]  # the host's "ready" is pressing Start
+        self.starts_at: float | None = None  # when the countdown ends
         self.guests: list[net.Link | None] = []  # player 1 onwards
         self.pending: list[tuple[net.Link, float]] = []  # connected, not yet said hello
         self.started = False
@@ -176,11 +186,41 @@ class Host:
             return
         self.guests.append(link)
         self.characters.append(hello["character"])
+        self.names.append(clean_name(hello.get("name", "")) or f"Player {len(self.characters)}")
+        self.ready.append(False)
+        self.cancel()  # the newcomer has not said they are ready
         self.announce()
 
     def announce(self) -> None:
         for number, link in enumerate(self.guests, start=1):
-            link.send({"type": "lobby", "theme": self.theme, "characters": self.characters, "you": number})
+            link.send(self._room("lobby") | {"ready": self.ready, "you": number})
+
+    def _room(self, kind: str) -> dict:
+        return {"type": kind, "theme": self.theme, "characters": self.characters, "names": self.names}
+
+    @property
+    def all_ready(self) -> bool:
+        return all(self.ready[1:])
+
+    def begin_countdown(self) -> bool:
+        """Start was pressed. Refused while anyone is not ready."""
+        if not self.all_ready or self.starts_at is not None:
+            return False
+        self.starts_at = time.monotonic() + COUNTDOWN
+        for link in self.guests:
+            link.send({"type": "countdown"})
+        return True
+
+    def cancel(self) -> None:
+        if self.starts_at is not None:
+            self.starts_at = None
+            for link in self.guests:
+                if not link.closed:
+                    link.send({"type": "cancel"})
+
+    @property
+    def counted_down(self) -> bool:
+        return self.starts_at is not None and time.monotonic() >= self.starts_at
 
     def poll(self) -> None:
         """Run the lobby: newcomers, leavers, changes of survivor."""
@@ -198,10 +238,18 @@ class Host:
         for i in reversed(range(len(self.guests))):
             link = self.guests[i]
             for message in link.receive():
-                if message.get("type") == "character" and str(message.get("character")) in BY_NAME:
+                kind = message.get("type")
+                if kind == "character" and str(message.get("character")) in BY_NAME:
                     self.characters[i + 1], changed = message["character"], True
+                elif kind == "name" and clean_name(message.get("name", "")):
+                    self.names[i + 1], changed = clean_name(message["name"]), True
+                elif kind == "ready":
+                    self.ready[i + 1], changed = bool(message.get("ready")), True
+                    if not self.ready[i + 1]:
+                        self.cancel()
             if link.closed:
-                del self.guests[i], self.characters[i + 1]
+                del self.guests[i], self.characters[i + 1], self.names[i + 1], self.ready[i + 1]
+                self.cancel()
                 changed = True
         if changed:
             self.announce()
@@ -211,7 +259,7 @@ class Host:
         self.server.close()  # nobody joins a fight already under way
         for link, _ in self.pending:
             link.close()
-        start = {"type": "start", "seed": secrets.randbits(32), "theme": self.theme, "characters": self.characters}
+        start = self._room("start") | {"seed": secrets.randbits(32)}
         for number, link in enumerate(self.guests, start=1):
             link.send(start | {"you": number})
         self._kept = [idle() for _ in self.guests]
@@ -259,11 +307,12 @@ class Host:
 
 
 class Client:
-    def __init__(self, address: str, secret: str, character: str, port: int = PORT, patience: float = 45.0) -> None:
+    def __init__(self, address: str, secret: str, character: str, port: int = PORT, patience: float = 45.0,
+                 name: str = "Player") -> None:
         self.link: net.Link | None = None
         self.error = ""
         self.closed = False
-        hello = {"type": "hello", "secret": secret, "version": version.VERSION, "character": character}
+        hello = {"type": "hello", "secret": secret, "version": version.VERSION, "character": character, "name": name}
         threading.Thread(target=self._connect, args=(address, port, hello, patience), daemon=True).start()
 
     def _connect(self, address: str, port: int, hello: dict, patience: float) -> None:

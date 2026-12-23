@@ -8,6 +8,15 @@ from pathlib import Path
 from systems.characters import BY_NAME, Character
 
 
+NAME_LENGTH = 14
+
+
+def clean_name(text: object) -> str:
+    """A player's name as it may be shown: also used on names that arrive over the network."""
+    kept = "".join(c for c in str(text) if c.isascii() and (c.isalnum() or c in " -_."))
+    return " ".join(kept.split())[:NAME_LENGTH].strip()
+
+
 def path() -> Path:
     if override := os.environ.get("GUNTROLLER_SAVE"):
         return Path(override)
@@ -19,6 +28,7 @@ class Profile:
     tags: int = 0
     owned: set[str] = field(default_factory=lambda: {"survivor"})
     chosen: str = "survivor"
+    name: str = "Player"
 
     @classmethod
     def load(cls) -> "Profile":
@@ -27,7 +37,8 @@ class Profile:
             data = json.loads(path().read_text(encoding="utf-8"))
             owned = {key for key in data["owned"] if key in BY_NAME} | {"survivor"}
             chosen = data["chosen"] if data["chosen"] in owned else "survivor"
-            return cls(max(0, int(data["tags"])), owned, chosen)
+            name = clean_name(data.get("name", "")) or cls.name
+            return cls(max(0, int(data["tags"])), owned, chosen, name)
         except FileNotFoundError:
             return cls()
         except (OSError, ValueError, KeyError, TypeError):
@@ -43,7 +54,8 @@ class Profile:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             draft = target.with_suffix(".tmp")
-            draft.write_text(json.dumps({"tags": self.tags, "owned": sorted(self.owned), "chosen": self.chosen}),
+            draft.write_text(json.dumps({"tags": self.tags, "owned": sorted(self.owned), "chosen": self.chosen,
+                                         "name": self.name}),
                              encoding="utf-8")
             draft.replace(target)  # a crash mid-write must not eat the tags
         except OSError as error:
@@ -59,6 +71,10 @@ class Profile:
         self.chosen = character.key
         self.save()
         return True
+
+    def rename(self, text: str) -> None:
+        self.name = clean_name(text) or self.name
+        self.save()
 
     def bank(self, tags: int) -> None:
         self.tags += tags

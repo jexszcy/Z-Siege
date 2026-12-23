@@ -1,6 +1,7 @@
 """Choose a survivor, or buy one with the dog tags earned by lasting waves."""
 
 from collections.abc import Callable
+from functools import cache
 
 import pygame
 
@@ -17,6 +18,22 @@ BACK = pygame.Rect(config.WIDTH // 2 - 140, 640, 280, 50)
 
 def card(index: int) -> pygame.Rect:
     return pygame.Rect(38 + index * 244, 150, 228, 470)
+
+
+@cache
+def _picture(key: str, traits: tuple, width: int, height: int) -> pygame.Surface:
+    gun = next((TRAITS[t].gun for t in traits if TRAITS[t].gun), WEAPONS[0].key)
+    row = [w.key for w in WEAPONS].index(gun)
+    cell = assets.meta("sprites/player.json")["cell"]
+    frame = pygame.transform.rotate(assets.sheet(f"sprites/player_{key}.png", cell)[row][0], 90)
+    frame = frame.subsurface(frame.get_bounding_rect())  # the figure alone, so a long rifle still fits
+    return pygame.transform.smoothscale_by(frame, min(1.5, width / frame.get_width(), height / frame.get_height()))
+
+
+def portrait(screen: pygame.Surface, character: Character, center: tuple, width: int = 200, height: int = 210) -> None:
+    """The survivor holding what they start with."""
+    picture = _picture(character.key, character.traits, width, height)
+    screen.blit(picture, picture.get_rect(center=center))
 
 
 class RosterScene(Scene):
@@ -51,16 +68,6 @@ class RosterScene(Scene):
     def update(self, dt: float) -> None:
         pass
 
-    def _portrait(self, screen: pygame.Surface, character: Character, center: tuple) -> None:
-        """The survivor holding what they start with."""
-        gun = next((TRAITS[t].gun for t in character.traits if TRAITS[t].gun), WEAPONS[0].key)
-        row = [w.key for w in WEAPONS].index(gun)
-        cell = assets.meta("sprites/player.json")["cell"]
-        frame = pygame.transform.rotate(assets.sheet(f"sprites/player_{character.key}.png", cell)[row][0], 90)
-        frame = frame.subsurface(frame.get_bounding_rect())  # the figure alone, so a long rifle still fits
-        picture = pygame.transform.smoothscale_by(frame, min(1.5, 200 / frame.get_width(), 210 / frame.get_height()))
-        screen.blit(picture, picture.get_rect(center=center))
-
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(True)
         screen.fill(INK)
@@ -74,7 +81,7 @@ class RosterScene(Scene):
             edge = AMBER if i == self.selected else BONE if rect.collidepoint(mouse) else EDGE
             plate(screen, rect, RAISED if chosen else PANEL, edge, 3 if i == self.selected else 2)
             screen.set_clip(rect)
-            self._portrait(screen, character, (rect.centerx, rect.y + 122))
+            portrait(screen, character, (rect.centerx, rect.y + 122))
             screen.set_clip(None)
             draw_text(screen, character.name, 30, (rect.centerx, rect.y + 252), face="title")
             y = rect.y + 290
