@@ -3,10 +3,13 @@
 Sprite sheets were generated on flat magenta. Pictures per theme:
     bg_<theme>.jpg       top-down ground
     zombies_<theme>.jpg  4 rows (walker, runner, brute, bloater) x 4 walk frames, facing right
-    mutants_<theme>.jpg  4 rows (splitter, summoner, tanker, flyer) x 4 frames; skeleton.jpg one row
+    mutants_<theme>.jpg  4 rows (splitter, summoner, tanker, flyer) x 4 walk frames
+    skeleton.jpg         one row of walk frames
+    summoners.jpg        the summoner of each theme, a row each, replaces the mutants row
+    bosses_a.jpg, bosses_b.jpg  4 rows (one boss each) x 4 walk frames
     grave.jpg, fire.jpg  one row of animation frames for the scenery
     objects_<theme>.jpg  wall block, prop 1, prop 2, prop 3 (left to right)
-plus player.jpg and player_new.jpg (gun poses), icons_*.jpg (shop pictures) and planks.jpg.
+plus chars_<survivor>.jpg (every gun pose, in WEAPONS order), icons_*.jpg (shop pictures) and planks.jpg.
 Every creature is seen from straight above.
 """
 
@@ -20,6 +23,9 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from config import TILE_SIZE, ZOOM  # noqa: E402
+from systems import bosses  # noqa: E402
+from systems.characters import ROSTER  # noqa: E402
+from systems.weapons import WEAPONS  # noqa: E402
 
 TILE = round(TILE_SIZE * ZOOM)
 RAW = ROOT / "art" / "raw"
@@ -31,23 +37,17 @@ KINDS = {"walker": 76, "runner": 78, "brute": 118, "bloater": 88}
 MUTANTS = {"splitter": 92, "summoner": 90, "tanker": 116, "flyer": 122}  # the flyer is all wingspan
 SPLITS = {"splitter2": 76, "splitter3": 62, "splitter4": 50}  # the same art, smaller each generation
 SKELETON = 92
-# The generator does not always obey "facing right". Degrees to turn a row, and frames to swap out.
-TURN: dict = {("forest", "splitter"): -90}
-FRAMES: dict = {}
 # wall art: (part of the block that makes one tile, brightness). Smaller part = bigger detail.
 WALL_STYLE = {"forest": (0.34, 0.85), "highway": (1.0, 0.8), "hospital": (0.29, 0.66),
               "graveyard": (1.0, 1.15), "warehouse": (0.6, 0.9)}
-GUNS = ("pistol", "smg", "shotgun", "jack_shotgun", "rifle", "sniper", "flamethrower", "rpg")
-# The holding poses came in two pictures: file -> guns in it, left to right and top to bottom.
-POSE_SHEETS = {
-    "player": ("pistol", "smg", "shotgun", "rifle", "sniper"),
-    "player_new": ("jack_shotgun", "flamethrower", "rpg"),
-}
-# Middle of the torso in source px, for poses where something sticks out behind the man
-# (fuel tank, rocket tube) and "so far from the left edge" would land in the wrong place.
-TORSO = {"jack_shotgun": (156, 346), "flamethrower": (626, 346), "rpg": (1078, 346)}
+# A pose's anchor is the middle of the torso. It is measured on the survivor's sheet (the 2064 wide
+# reference every other sheet was redrawn from, pose for pose), as px from the pose's top left:
+# BACK from the left edge and half way down, except where something sticks out behind.
+# The same point on the sheet then serves every survivor, whatever their braid or shoulder plates do.
+BACK = 95
+TORSO = {"jack_shotgun": (97, 84), "flamethrower": (141, 84), "rpg": (145, 84)}
 PLAYER_SCALE = 0.31
-PLAYER_BACK = 95  # source px from the character's back to the middle of the torso
+BOSS_SHEETS = (("bosses_a", bosses.BOSSES[:4]), ("bosses_b", bosses.BOSSES[4:]))
 
 
 def keyed(path: Path) -> Image.Image:
@@ -158,36 +158,29 @@ def strip(rows: list[list[Image.Image]]) -> Image.Image:
     return sheet
 
 
-def build_player() -> None:
-    crops, body, corners = {}, {}, {}
-    for sheet, names in POSE_SHEETS.items():
-        art = keyed(RAW / f"{sheet}.jpg")
-        for name, box in zip(names, blobs(art, len(names))):
-            crops[name], corners[name] = art.crop(box), box[:2]
-        heights = sorted(crops[n].height for n in names)
-        body[sheet] = heights[len(heights) // 2]
-    unit = Image.open(RAW / "player.jpg").width / 1344
-    poses, muzzles = [], []
-    for name in GUNS:
-        sheet = next(k for k, names in POSE_SHEETS.items() if name in names)
-        # Match the second picture's man to the first one's shoulder width.
-        scale = PLAYER_SCALE * ZOOM / unit * body["player"] / body[sheet]
-        if name in TORSO:
-            scale *= 1.08  # by eye: hose and stock inflate that sheet's heights
-        sprite = shrink(crops[name], scale)
-        if name in TORSO:
-            anchor = tuple((TORSO[name][i] - corners[name][i]) * scale + 2 for i in (0, 1))
-        else:
-            anchor = (PLAYER_BACK * PLAYER_SCALE * ZOOM + 2, sprite.height / 2)
-        poses.append((sprite, anchor))
-        muzzles.append(round(sprite.width - anchor[0] - 2))
-    cell = 2 * max(muzzles) + 24
-    rows = []
-    for sprite, anchor in poses:
-        walk = [place(cell, sprite, anchor, sway) for sway in (0, 3, 5, 0, -5, -3)]
-        reload = [place(cell, sprite, anchor, angle, dx) for angle, dx in ((-10, -2), (-20, -5), (-14, -3), (-5, 0))]
-        rows.append(walk + reload)
-    strip(rows).save(ASSETS / "sprites" / "player.png")
+def build_players() -> None:
+    survivors, torsos, scale = {}, [], PLAYER_SCALE * ZOOM
+    for character in ROSTER:  # the plain survivor comes first and sets the anchors
+        art = keyed(RAW / f"chars_{character.key}.jpg")
+        unit = 2064 / art.width  # Flow draws it smaller than the reference
+        boxes = blobs(art, len(WEAPONS))
+        if not torsos:
+            for spec, (left, top, _, bottom) in zip(WEAPONS, boxes):
+                x, y = TORSO.get(spec.key, (BACK, (bottom - top) * unit / 2))
+                torsos.append((left * unit + x, top * unit + y))
+        survivors[character.key] = [
+            (shrink(art.crop(box), scale * unit),
+             ((torso[0] - box[0] * unit) * scale + 2, (torso[1] - box[1] * unit) * scale + 2))
+            for box, torso in zip(boxes, torsos)]
+    muzzles = {key: [round(sprite.width - anchor[0] - 2) for sprite, anchor in poses] for key, poses in survivors.items()}
+    cell = 2 * max(map(max, muzzles.values())) + 24
+    for key, poses in survivors.items():
+        rows = []
+        for sprite, anchor in poses:
+            walk = [place(cell, sprite, anchor, sway) for sway in (0, 3, 5, 0, -5, -3)]
+            reload = [place(cell, sprite, anchor, angle, dx) for angle, dx in ((-10, -2), (-20, -5), (-14, -3), (-5, 0))]
+            rows.append(walk + reload)
+        strip(rows).save(ASSETS / "sprites" / f"player_{key}.png")
     (ASSETS / "sprites" / "player.json").write_text(json.dumps({"cell": cell, "muzzle": muzzles}))
 
 
@@ -251,16 +244,24 @@ def sprinter(walkers: list) -> list:
 def build_zombies(theme: str) -> dict:
     frames = walk_rows(f"zombies_{theme}", KINDS) | walk_rows(f"mutants_{theme}", MUTANTS)
     frames |= walk_rows("skeleton", {"skeleton": SKELETON})
-    for kind in frames:
-        if (theme, kind) in FRAMES:
-            frames[kind] = [frames[kind][i] for i in FRAMES[theme, kind]]
-        if (theme, kind) in TURN:
-            frames[kind] = [f.rotate(TURN[theme, kind], expand=True) for f in frames[kind]]
     frames["runner"] = sprinter(frames["walker"])
+    # the summoners first painted with the other specials were side-on: one upright row per theme
+    frames["summoner"] = walk_rows("summoners", dict.fromkeys(THEMES))[theme]
     frames |= {name: frames["splitter"] for name in SPLITS}
     sizes = KINDS | MUTANTS | SPLITS | {"skeleton": SKELETON}
     return {kind: zombie_sheet(theme, kind, frames[kind], longest, row * 10 + 1)
             for row, (kind, longest) in enumerate(sizes.items())}
+
+
+def build_bosses() -> dict:
+    """One look per boss, whatever the map."""
+    cells = {}
+    for name, group in BOSS_SHEETS:
+        frames = walk_rows(name, {boss.kind.name: 0 for boss in group})
+        for row, boss in enumerate(group):
+            cells[boss.kind.name] = zombie_sheet("bosses", boss.kind.name, frames[boss.kind.name],
+                                                 round(boss.kind.radius * 5.2), row + 101)
+    return cells
 
 
 def build_objects(theme: str) -> None:
@@ -288,13 +289,15 @@ def build_planks() -> None:
 
 
 ICON_SHEETS = {
-    "icons_guns": GUNS,
+    "icons_guns": ("pistol", "smg", "shotgun", "jack_shotgun", "rifle", "sniper", "flamethrower", "rpg"),
     "icons_items": ("medkit", "fullkit", "armor", "speed", "health", "reload", "repair", "ammo"),
+    "icons_arms": ("duals", "deagle", "magnum", "frag", "cluster", "mine", "molotov", "tags"),
+    "icons_deploy": ("wire", "fixall"),
 }
 
 
 ICON_SHEETS["icons_gear"] = ("scope", "accuracy", "magazine")
-ICON_COLUMNS = {"icons_guns": 2, "icons_items": 4, "icons_gear": 3}
+ICON_COLUMNS = {"icons_guns": 2, "icons_items": 4, "icons_gear": 3, "icons_arms": 4, "icons_deploy": 2}
 
 
 def build_icons() -> None:
@@ -340,7 +343,7 @@ def build_background(theme: str) -> None:
 def main() -> None:
     for folder in ("sprites", "tiles", "props", "backgrounds"):
         (ASSETS / folder).mkdir(parents=True, exist_ok=True)
-    build_player()
+    build_players()
     build_planks()
     build_icons()
     build_effect("grave", 4, 70)
@@ -350,6 +353,7 @@ def main() -> None:
         build_background(theme)
         build_objects(theme)
         cells[theme] = build_zombies(theme)
+    cells["bosses"] = build_bosses()
     (ASSETS / "sprites" / "zombies.json").write_text(json.dumps(cells))
 
 

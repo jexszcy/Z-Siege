@@ -6,15 +6,19 @@ from ui import ambient as fx
 from engine.animation import Animation
 from engine.scene_manager import Scene
 from entities.zombie import KINDS
+from systems.characters import BY_NAME
+from systems.profile import Profile
 from ui.game_scene import PlayScene
-from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, draw_text, plate
+from ui.roster import RosterScene
+from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, button, draw_text, plate
 from ui.world_view import zombie_art
 from utils.resource_paths import resource
 
 HELP = (
     "W A S D: move        Mouse: aim        Left click: fire        Right click: reload",
-    "Wheel or 1-8: change gun        B: shop        Hold E: repair barricade        Space: start wave",
+    "Wheel / 1-9: gun   B: shop   G: throw or lay   F: switch   X: pick up wire   E: repair   Space: wave",
 )
+SURVIVORS = pygame.Rect(config.WIDTH - 296, 22, 276, 44)
 CARD = (228, 128)
 # a little life on each location card: (effect, x, y as a share of the card, phase)
 TEASERS = {
@@ -43,6 +47,7 @@ class TitleScene(Scene):
             for t in self.themes
         ]
         self._load_walkers()
+        self.profile = Profile.load()
 
     def _load_walkers(self) -> None:
         theme = self.themes[TitleScene.selected]
@@ -58,10 +63,15 @@ class TitleScene(Scene):
     def _play(self) -> None:
         self.next = PlayScene(back=TitleScene, theme=self.themes[TitleScene.selected])
 
+    def _survivors(self) -> None:
+        self.next = RosterScene(back=TitleScene)
+
     def handle(self, event: pygame.event.Event) -> None:
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_RETURN:
                 self._play()
+            elif event.key == pygame.K_c:
+                self._survivors()
             elif event.key in (pygame.K_LEFT, pygame.K_a):
                 self._select(TitleScene.selected - 1)
             elif event.key in (pygame.K_RIGHT, pygame.K_d):
@@ -69,6 +79,8 @@ class TitleScene(Scene):
             elif 0 <= event.key - pygame.K_1 < len(self.themes):
                 self._select(event.key - pygame.K_1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if SURVIVORS.collidepoint(event.pos):
+                self._survivors()
             for i in range(len(self.themes)):
                 if card(i).collidepoint(event.pos):
                     self._select(i)
@@ -85,6 +97,8 @@ class TitleScene(Scene):
         draw_text(screen, config.TITLE.upper(), 112, (middle, 92), (222, 76, 60), face="title")
         draw_text(screen, "Choose where to survive: click a place, or arrows and Enter", 28, (middle, 176), DIM)
         mouse = pygame.mouse.get_pos()
+        button(screen, SURVIVORS, f"{BY_NAME[self.profile.chosen].name}  (C)", "plain", mouse)
+        draw_text(screen, f"{self.profile.tags} dog tags", 22, (SURVIVORS.centerx, SURVIVORS.bottom + 18), AMBER)
         for i, (theme, thumb) in enumerate(zip(self.themes, self.thumbs)):
             rect = card(i)
             chosen = i == TitleScene.selected

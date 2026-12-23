@@ -37,28 +37,38 @@ class WeaponSpec:
     burn: float = 0.0  # damage per second to anything set alight
     blast: float = 0.0  # explosion radius
     aim_line: bool = False
+    barrel: float = 0.0  # px off centre; two guns take turns, left then right
+    key: str = ""
 
 
+# Order is the pose order in art/raw/chars_*.jpg and the player sheet rows. key names the icon and sound files.
 WEAPONS = (
-    WeaponSpec("Pistol", 0, False, 0.15, 15, 1.5, 2.1, 26, 1, 1400,
-               1.0, 2.5, 9, 14, 3.0, 300, 0, 6, 1.0, None, 0),
-    WeaponSpec("SMG", 600, True, 0.075, 30, 2.1, 2.6, 18, 1, 1400,
-               2.0, 1.3, 11, 16, 2.5, 260, 0, 4, 0.6, 180, 150),
-    WeaponSpec("Shotgun", 1100, False, 0.75, 6, 0.5, 0.9, 28, 8, 1200,
-               7.0, 2.0, 4, 8, 2.0, 180, 0, 5, 5.0, 36, 200, True),
-    WeaponSpec("Jack Shotgun", 2800, True, 0.28, 12, 2.8, 3.4, 24, 7, 1200,
-               8.0, 1.2, 5, 8, 2.0, 170, 0, 4, 3.5, 60, 300),
-    WeaponSpec("Assault rifle", 2400, True, 0.1, 30, 2.3, 2.9, 40, 1, 2000,
-               0.8, 1.8, 10, 13, 5.0, 520, 1, 9, 1.5, 150, 350),
-    WeaponSpec("Sniper rifle", 3200, False, 1.4, 5, 3.0, 3.6, 260, 1, 2600,
-               0.1, 6.0, 8, 6, 9.0, 1400, 99, 22, 6.0, 30, 400, aim_line=True),
-    WeaponSpec("Flamethrower", 3500, True, 0.05, 100, 3.0, 3.5, 14, 1, 430,
+    WeaponSpec("SIG P226", 0, False, 0.15, 15, 1.5, 2.1, 26, 1, 1400,
+               1.0, 2.5, 9, 14, 3.0, 300, 0, 6, 1.0, None, 0, key="pistol"),
+    WeaponSpec("Dual Berettas", 500, True, 0.09, 30, 2.6, 3.2, 23, 1, 1400,
+               2.6, 1.0, 9, 15, 2.0, 300, 0, 5, 0.8, 150, 120, chamber=False, barrel=14, key="duals"),
+    WeaponSpec("Desert Eagle", 900, False, 0.32, 7, 1.7, 2.3, 85, 1, 1700,
+               1.0, 4.5, 11, 13, 3.0, 420, 1, 14, 3.0, 49, 140, key="deagle"),
+    WeaponSpec("Colt Python", 1500, False, 0.45, 6, 2.6, 2.6, 140, 1, 1900,
+               0.6, 4.0, 10, 12, 3.0, 520, 2, 18, 4.0, 36, 180, chamber=False, key="magnum"),
+    WeaponSpec("MP5K", 600, True, 0.075, 30, 2.1, 2.6, 18, 1, 1400,
+               2.0, 1.3, 11, 16, 2.5, 260, 0, 4, 0.6, 180, 150, key="smg"),
+    WeaponSpec("Remington 870", 1100, False, 0.75, 6, 0.5, 0.9, 28, 8, 1200,
+               7.0, 2.0, 4, 8, 2.0, 180, 0, 5, 5.0, 36, 200, True, key="shotgun"),
+    WeaponSpec("Saiga-12", 2800, True, 0.28, 12, 2.8, 3.4, 24, 7, 1200,
+               8.0, 1.2, 5, 8, 2.0, 170, 0, 4, 3.5, 60, 300, key="jack_shotgun"),
+    WeaponSpec("AK-47", 2400, True, 0.1, 30, 2.3, 2.9, 40, 1, 2000,
+               0.8, 1.8, 10, 13, 5.0, 520, 1, 9, 1.5, 150, 350, key="rifle"),
+    WeaponSpec("Remington 700", 3200, False, 1.4, 5, 3.0, 3.6, 260, 1, 2600,
+               0.1, 6.0, 8, 6, 9.0, 1400, 99, 22, 6.0, 30, 400, aim_line=True, key="sniper"),
+    WeaponSpec("M2 Flamethrower", 3500, True, 0.05, 100, 3.0, 3.5, 14, 1, 430,
                9.0, 0.0, 0, 1, 2.0, 150, 99, 0, 0.0, 200, 200,
-               chamber=False, reach=280, style="flame", burn=60),
-    WeaponSpec("RPG", 5000, False, 1.0, 1, 2.6, 2.6, 420, 1, 700,
+               chamber=False, reach=280, style="flame", burn=60, key="flamethrower"),
+    WeaponSpec("RPG-7", 5000, False, 1.0, 1, 2.6, 2.6, 420, 1, 700,
                0.5, 0.0, 0, 1, 2.0, 5000, 0, 0, 9.0, 8, 450,
-               chamber=False, reach=900, style="rocket", blast=130),
+               chamber=False, reach=900, style="rocket", blast=130, key="rpg"),
 )
+BY_KEY = {spec.key: spec for spec in WEAPONS}
 
 
 class Gun:
@@ -94,6 +104,10 @@ class Gun:
 
     def _capacity(self) -> int:
         return self.mag + (1 if self.rounds and self.spec.chamber else 0)
+
+    def side(self) -> float:
+        """Px off centre of the barrel that fired the last round: two guns take turns."""
+        return self.spec.barrel if self.rounds % 2 else -self.spec.barrel
 
     def start_reload(self) -> bool:
         if self.reloading or self.reserve == 0 or self.rounds >= self._capacity():

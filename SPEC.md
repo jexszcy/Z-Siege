@@ -56,14 +56,34 @@ three equipment icons). Maps are generated at run time by `maps/generator.py`, a
 
 - Kills sometimes drop an ammo box or a med kit (more often from big zombies). Walk over it to
   take it; it blinks and vanishes after 25 s. A med kit waits while health is full.
-- Guns: pistol, SMG, shotgun, Jack Shotgun (automatic), assault rifle, sniper rifle,
-  flamethrower, RPG. The sniper shows a laser guide and its round goes through every zombie in line.
+- Guns: SIG P226 (free), Dual Berettas (automatic, barrels take turns), Desert Eagle, Colt Python,
+  MP5K, Remington 870, Saiga-12 (automatic shotgun), AK-47, Remington 700, M2 flamethrower, RPG-7.
+  The Remington 700 shows a laser guide and its round goes through every zombie in line.
   Flames pass through a crowd and keep it burning for 2 s. A rocket explodes on what it hits; the
   blast spares the player and the barricades.
 - Shop (B, pauses the game): a picture card for every gun, ammo pack, supply and upgrade, with a
   detail panel on the right. Click selects, double-click buys (the panel button buys in one click);
   arrows and Enter do the same. Ammo packs have no limit, gun upgrades go from 1 to 5 stars (each
-  adds 25% damage). Refused purchases say why. Pistol ammo is unlimited.
+  adds 25% damage). Refused purchases say why. Pistol ammo is unlimited. "Repair all" puts every
+  barricade back to full.
+- Throwables and wire (G uses the selected one, F switches, 5 of each at most). Frag grenade (3 s
+  fuse), cluster grenade (six bomblets), land mine (flyers pass over), molotov (fire for 10 s),
+  barbed wire: laid at your feet, hurts zombies crossing it, stays until X picks it up to lay it
+  elsewhere. Laid wire counts toward its limit. Flyers pass over fire and wire.
+- Every 10th wave ends with a boss: Patient Zero, The Sprinter, Goliath, Nightwing, The Plague, The
+  Hydra, The Warlord, The Lich (10 to 80, then round again). Each calls a horde of its own kind and has
+  its own tricks (ground slam, leap, volleys, poison pools, blink, healing). At 35% health it enrages:
+  faster, harder, tricks come more often. Data: `systems/bosses.py`.
+- Dog tags: each cleared wave gives 10 + 2 x wave, boss waves 100 more. They buy survivors, saved in
+  `%APPDATA%\Guntroller\save.json`. Press C on the title screen.
+
+  | Survivor | Price | Traits |
+  |---|---|---|
+  | Survivor | free | none |
+  | Gunslinger | 800 | starts with the Colt Python, quick hands maxed |
+  | Juggernaut | 1200 | 200 armor worn from the start, 200 health |
+  | Marksman | 1300 | starts with the Remington 700, scope maxed |
+  | Demolitionist | 1400 | 2 frags, 1 cluster, 2 mines each wave, speed maxed |
 - Equipment with 1 to 5 stars: Scope (7% wider view per star; the sniper rifle adds 20% while it is in
   hand), Stabiliser (10% tighter spread per star, every gun), Drum mag (15% more rounds per star,
   every gun).
@@ -72,8 +92,8 @@ three equipment icons). Maps are generated at run time by `maps/generator.py`, a
 
 ## Controls
 
-WASD move, mouse aim, left click fire, right click reload, wheel or 1-8 change gun, B shop,
-hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
+WASD move, mouse aim, left click fire, right click reload, wheel or 1-9 and 0 change gun, B shop,
+G throw or lay, F switch throwable, X pick up wire, C survivors (title), hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
 
 ## Technical
 

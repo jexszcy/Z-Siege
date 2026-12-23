@@ -19,14 +19,16 @@ def draw_pause(screen: pygame.Surface, mouse: tuple, quit_armed: bool) -> None:
     button(screen, RESUME, "Resume  (Esc)", "primary", mouse)
     button(screen, QUIT, "Click again to end this run" if quit_armed else "Quit to title  (Q)",
            "danger" if quit_armed else "plain", mouse)
-    draw_text(screen, "Keys 1-8 or the wheel change guns. Hold E to repair.", 21, (MIDDLE, 474), DIM)
+    draw_text(screen, "1-9/wheel: guns.  G: use.  F: switch.  X: pick up.  E: repair.", 21, (MIDDLE, 474), DIM)
 
 
-def draw_death(screen: pygame.Surface, mouse: tuple, wave: int, kills: int, place: str) -> None:
+def draw_death(screen: pygame.Surface, mouse: tuple, wave: int, kills: int, place: str, tags: int,
+               total: int) -> None:
     shade(screen, 190, (30, 0, 0))
     plate(screen, pygame.Rect(MIDDLE - 270, 180, 540, 380), cut=22)
     draw_text(screen, "YOU DIED", 72, (MIDDLE, 250), ALERT, face="title")
     draw_text(screen, f"You held the {place} until wave {wave}", 30, (MIDDLE, 322), BONE)
-    draw_text(screen, f"{kills} zombies killed", 30, (MIDDLE, 362), AMBER)
+    draw_text(screen, f"{kills} zombies killed", 30, (MIDDLE, 354), AMBER)
+    draw_text(screen, f"+{tags} dog tags  ({total} saved for survivors)", 24, (MIDDLE, 388), DIM)
     button(screen, AGAIN, "Play again  (Enter)", "primary", mouse)
     button(screen, TITLE, "Change location  (Esc)", "plain", mouse)

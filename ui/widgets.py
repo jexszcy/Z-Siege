@@ -95,3 +95,15 @@ def draw_stars(screen: pygame.Surface, left: float, middle: float, filled: int, 
             for k in range(10)
         ]
         pygame.draw.polygon(screen, AMBER if i < filled else (86, 78, 60), points)
+
+
+def wrap(message: str, width: int, size: int) -> list[str]:
+    lines, line = [], ""
+    for word in message.split():
+        candidate = f"{line} {word}".strip()
+        if assets.font(size).size(candidate)[0] > width and line:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
+    return [*lines, line]

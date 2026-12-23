@@ -8,6 +8,7 @@ import config
 from engine import audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
+from systems.profile import Profile
 from systems.world import Controls, World
 from ui import overlays
 from ui.camera import Camera, canvas_size
@@ -17,14 +18,17 @@ from ui.shop import ShopView
 from ui.widgets import shade
 from ui.world_view import draw_prompt, draw_world, preload
 
-SHAKE = {"Pistol": 3.0, "SMG": 2.0, "Shotgun": 7.0, "Sniper rifle": 8.0, "Assault rifle": 3.0, "explode": 8.0, "hurt": 4.0}
+SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, "shotgun": 7.0, "sniper": 8.0,
+         "rifle": 3.0, "explode": 8.0, "slam": 10.0, "roar": 6.0, "hurt": 4.0}
 
 
 class PlayScene(Scene):
     def __init__(self, back: Callable[[], Scene], theme: str) -> None:
         self.back, self.theme = back, theme
-        self.world = World(GameMap(theme))
-        preload(theme)
+        self.profile = Profile.load()
+        self.world = World(GameMap(theme), character=self.profile.chosen)
+        self.banked = 0  # this run's tags already saved
+        preload(theme, self.world.character.key)
         self.minimap = MiniMap(self.world)
         self.mouse = Vector2(pygame.mouse.get_pos())
         self.fire_pressed = False
@@ -90,8 +94,16 @@ class PlayScene(Scene):
                 self._quit()
         elif key == pygame.K_SPACE:
             self.world.skip_break()
-        elif 0 <= key - pygame.K_1 < len(self.world.player.guns):
-            self.world.switch(key - pygame.K_1 - self.world.player.index)
+        elif key == pygame.K_g:
+            self.world.throw(Camera(self.world.player.pos, view=self.view).to_world(self.mouse))
+        elif key == pygame.K_f:
+            self.world.cycle_throwable()
+        elif key == pygame.K_x:
+            self.world.pick_up()
+        else:
+            slot = 9 if key == pygame.K_0 else key - pygame.K_1
+            if 0 <= slot < len(self.world.player.guns):
+                self.world.switch(slot - self.world.player.index)
 
     def _click(self, event: pygame.event.Event) -> None:
         self.mouse.update(event.pos)
@@ -125,6 +137,9 @@ class PlayScene(Scene):
                 repair=keys[pygame.K_e],
             ))
             self.shake *= max(0.0, 1 - 12 * dt)
+        if self.world.tags > self.banked:  # saved as each wave clears, so closing the window loses nothing
+            self.profile.bank(self.world.tags - self.banked)
+            self.banked = self.world.tags
         self.fire_pressed = False
         self.view += (self.world.player.view - self.view) * min(1.0, 8 * dt)
         if abs(self.view - self.world.player.view) < 0.005:
@@ -155,7 +170,8 @@ class PlayScene(Scene):
             self.minimap.draw(screen, self.world)
 
         if self.world.over:
-            overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme])
+            overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme],
+                                self.world.tags, self.profile.tags)
         elif self.shop_open:
             self.shop.draw(screen, self.mouse, pygame.time.get_ticks())
         elif self.paused:

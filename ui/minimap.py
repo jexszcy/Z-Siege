@@ -59,6 +59,10 @@ class MiniMap:
             screen.fill((255, 255, 255), (here.x - 2, here.y - 2, 4, 4))
 
         for zombie in world.zombies:
+            if zombie.boss:
+                pygame.draw.circle(screen, (255, 40, 40), self.point(zombie.pos), 6)
+                pygame.draw.circle(screen, (255, 255, 255), self.point(zombie.pos), 6, 1)
+                continue
             colour, radius = ZOMBIES[zombie.kind.name]
             pygame.draw.circle(screen, colour, self.point(zombie.pos), radius)
 

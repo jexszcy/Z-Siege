@@ -11,6 +11,9 @@ class Player:
         self.angle = 0.0  # radians, 0 = east
         self.hp = config.PLAYER_HP
         self.armor = 0.0
+        self.max_armor = config.ARMOR_POINTS
+        self.throwables: dict[str, int] = {}
+        self.throw_kind = "frag"  # what G throws
         self.levels: dict[str, int] = {}  # shop upgrades bought
         self.guns = [Gun(WEAPONS[0])]
         self.index = 0

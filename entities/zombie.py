@@ -86,3 +86,11 @@ class Zombie:
         self.charge_dir = Vector2(1, 0)
         self.charge_left = 0.0
         self.charge_hit = False
+        self.girth = min(kind.radius, 23)  # what walls see: a huge boss must still fit through an opening
+        self.boss = None  # systems.bosses.Boss
+        self.raged = False
+        self.haste = 1.0  # > 1 once a boss is enraged
+        self.timers: dict[str, float] = {}  # seconds until each boss trick is ready
+        self.slam = 0.0  # seconds left of a slam's warning
+        self.since_hit = 0.0
+        self.landing_slam = False  # a leaping boss comes down hard
