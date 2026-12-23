@@ -628,7 +628,7 @@ def test_summoner() -> None:
     assert len(summoner.minions) == 3, "never more than three"
     money = world.money
     world.damage_zombie(summoner.minions[0], 10_000)
-    assert world.money == money, "skeletons are not a money farm"
+    assert world.money == money + waves.reward("skeleton", 1) and 0 < waves.reward("skeleton", 1) < KINDS["walker"].reward / 4
     endure(world, 9)
     assert len([m for m in summoner.minions if not m.dead]) == 2
     endure(world, 2)
@@ -965,7 +965,9 @@ def test_boss() -> None:
     boss.pos.update(here + Vector2(400, 0))
     boss.timers["horde"] = 0
     world._boss(boss, DT)
-    assert len(world.born) == boss.boss.horde and all(m.kind.name == "walker" and not m.reward for m in world.born)
+    assert len(world.born) == boss.boss.horde and all(m.kind.name == "walker" and m.drop <= config.CALLED_DROP
+                                                   and m.reward == round(waves.reward("walker", 10) * config.CALLED_PAY)
+                                                   for m in world.born)
     speed, damage = boss.speed, boss.damage
     world.damage_zombie(boss, boss.max_hp * (1 - bosses.RAGE_AT) + 1)
     world._boss(boss, DT)

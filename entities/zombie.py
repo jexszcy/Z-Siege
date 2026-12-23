@@ -43,8 +43,8 @@ KINDS = {
         ZombieKind("splitter2", 60, 70, 8, 0.9, 18, 15, 1, 0, splits_into="splitter3", drop=0.05),
         ZombieKind("splitter3", 32, 85, 6, 0.8, 15, 8, 1, 0, splits_into="splitter4", drop=0.03),
         ZombieKind("splitter4", 18, 100, 4, 0.7, 12, 5, 1, 0, drop=0.03),
-        # No money and no drops: a summoner makes new ones for as long as it lives.
-        ZombieKind("skeleton", 35, 80, 6, 0.9, 14, 0, 1, 0, drop=0.0),
+        # A summoner makes new ones for as long as it lives, so they pay little and rarely drop anything.
+        ZombieKind("skeleton", 35, 80, 6, 0.9, 14, 4, 1, 0, drop=0.02),
     )
 }
 
@@ -59,6 +59,7 @@ class Zombie:
         self.pos = Vector2(pos)
         self.hp = self.max_hp = kind.hp * hp_scale
         self.reward = reward
+        self.drop = kind.drop
         self.speed_scale = speed_scale
         self.speed = min(kind.speed * speed_scale, 200.0)  # late runners need the speed boost, or a bullet
         self.damage = kind.damage * damage_scale

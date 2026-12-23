@@ -334,6 +334,8 @@ class World:
             self.pools.clear()
             for player in self.players:
                 player.money += waves.clear_bonus(self.wave)
+                if not player.gone and player.hp <= 0:
+                    player.hp = player.max_hp  # up again in time to shop
             self.bolts.clear()
             self.events.append("buy")
             self.in_wave = False
@@ -572,7 +574,7 @@ class World:
         self.events.append("die")
         if zombie.kind.splits_into:
             self._split(zombie)
-        if self.rng.random() < zombie.kind.drop:
+        if self.rng.random() < zombie.drop:
             self._drop(zombie.pos)
         if zombie.kind.blast_radius:
             self._explode(zombie)
@@ -772,7 +774,8 @@ class World:
         zombie.timers["horde"] = bosses.HORDE_EVERY
         for i in range(min(room, boss.horde)):
             minion = self._make(boss.base, zombie.pos)
-            minion.reward = 0  # a boss that calls for ever is not a money farm
+            minion.reward = round(minion.reward * config.CALLED_PAY)  # not worth farming
+            minion.drop = min(minion.drop, config.CALLED_DROP)
             self.move(minion.pos, heading(i * math.tau / boss.horde) * (zombie.kind.radius + 24), minion.girth)
             zombie.minions.append(minion)
             self.born.append(minion)
