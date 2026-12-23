@@ -26,8 +26,9 @@ STALL = 0.75  # seconds without a turn before the guest is told the game is wait
 class CoopPlayScene(PlayScene):
     def __init__(self, back: Callable[[], Scene], session: "coop.Host | coop.Client", start: dict,
                  backlog: list = ()) -> None:
-        theme = start["theme"]
-        world = World(GameMap(theme, seed=start["seed"]), seed=start["seed"], team=tuple(start["characters"]))
+        theme, mode = start["theme"], start["mode"]
+        game_map = GameMap(theme, seed=start["seed"], level=mode - 1 if mode else None)
+        world = World(game_map, seed=start["seed"], team=tuple(start["characters"]))
         world.local = start["you"]
         world.player = world.players[world.local]
         super().__init__(back, theme, world)
@@ -164,7 +165,8 @@ class CoopPlayScene(PlayScene):
                 draw_text(screen, self.names[number], 22, head, BONE)
                 draw_bar(screen, (head.x - 24, head.y + 12, 48, 5), mate.hp / mate.max_hp, ALERT)
             if world.player.hp <= 0:
-                draw_text(screen, "You are down. You get up when the wave is cleared.", 30, (MIDDLE, 180), AMBER)
+                back = "in a few seconds, next to a team mate" if world.quest else "when the wave is cleared"
+                draw_text(screen, f"You are down. You get up {back}.", 30, (MIDDLE, 180), AMBER)
         if self.lost:
             pygame.mouse.set_visible(True)
             shade(screen, 210)
@@ -176,8 +178,8 @@ class CoopPlayScene(PlayScene):
             loader.draw_loader(screen, "Waiting for the host...")
 
     def _death(self, screen: pygame.Surface) -> None:
-        overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme],
-                            self.world.tags, self.profile.tags, again="Leave the room  (Enter)")
+        overlays.draw_death(screen, self.mouse, self.world, config.THEMES[self.theme], self.profile.tags,
+                            again="Leave the room  (Enter)")
 
     def _pause_screen(self, screen: pygame.Surface) -> None:
         overlays.draw_pause(screen, self.mouse, self.quit_armed, title="MENU (no pause)")

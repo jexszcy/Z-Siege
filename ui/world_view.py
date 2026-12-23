@@ -18,6 +18,7 @@ from systems.world import World, heading
 from ui.ambient import Ambient
 from ui.camera import Camera
 from ui.hud import RAGE_COLOURS
+from ui.quest_view import draw_quest
 from ui.widgets import AMBER, BLOOD as RED, SICK as GREEN, draw_bar, draw_text
 
 GUN_ROWS = {spec.key: row for row, spec in enumerate(WEAPONS)}
@@ -95,7 +96,7 @@ def preload(theme: str, survivor: str) -> None:
 def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
     theme = world.map.theme
     corner = -camera.to_screen(Vector2())
-    screen.blit(world.map.background, (0, 0), pygame.Rect((round(corner.x), round(corner.y)), screen.get_size()))
+    world.map.draw(screen, (round(corner.x), round(corner.y)))
 
     scenery = ambient(world.map)
     scenery.draw(screen, camera, scenery.ground)
@@ -119,6 +120,9 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
     _draw_pools(screen, world, camera)
     _draw_pickups(screen, world, camera)
     _draw_grounded(screen, world, camera)
+    if world.quest:
+        sheet, cell = zombie_art(theme, "walker")
+        draw_quest(screen, world, camera, assets.sheet(sheet, cell)[0])
     for zombie in world.zombies:
         if zombie.charge == "windup":
             _draw_charge_warning(screen, zombie, camera)

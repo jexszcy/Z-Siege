@@ -6,8 +6,9 @@ import pygame
 
 import config
 from engine import asset_manager as assets
-from systems import coop
+from systems import coop, quests
 from systems.characters import BY_NAME, TRAITS
+from systems.quests import MODES
 from ui.roster import portrait
 from ui.widgets import (AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate, shade, wrap)
 from utils.resource_paths import resource
@@ -20,6 +21,7 @@ ME_PREV = pygame.Rect(ME.x + 14, ME.y + 14, 52, 42)
 ME_NEXT = pygame.Rect(ME.right - 66, ME.y + 14, 52, 42)
 MAP_PREV = pygame.Rect(MAP.x + 14, MAP.y + 14, 52, 42)
 MAP_NEXT = pygame.Rect(MAP.right - 66, MAP.y + 14, 52, 42)
+MODE = pygame.Rect(MAP.x + 14, MAP.y + 250, MAP.width - 28, 38)
 GO = pygame.Rect(MIDDLE - 200, 508, 400, 56)  # Start for the host, Ready for everyone else
 RENAME = pygame.Rect(MIDDLE - 200, 576, 400, 44)
 
@@ -31,7 +33,7 @@ def thumbnail(theme: str, width: int = 312, height: int = 176) -> pygame.Surface
 
 
 def draw_lobby(screen: pygame.Surface, mouse: tuple, room: dict, code: str, hosting: bool, note: str) -> None:
-    """room: theme, characters, names, ready, you."""
+    """room: theme, mode, characters, names, ready, you."""
     if hosting:
         draw_text(screen, "Room code  (C copies it)", 22, (MIDDLE, 80), DIM)
         draw_text(screen, code, 40, (MIDDLE, 114), AMBER, face="title")
@@ -69,6 +71,11 @@ def draw_lobby(screen: pygame.Surface, mouse: tuple, room: dict, code: str, host
         button(screen, MAP_NEXT, ">", "plain", mouse)
     draw_text(screen, config.THEMES[room["theme"]], 30, (MAP.centerx, MAP.y + 35), face="title")
     screen.blit(thumbnail(room["theme"]), (MAP.x + 14, MAP.y + 68))
+    mode = room["mode"]
+    button(screen, MODE, MODES[mode] + ("  (Q)" if hosting else ""), "plain" if hosting else "off", mouse)
+    about_it = quests.about(room["theme"], mode - 1) if mode else "Survive the waves for as long as you can"
+    for i, line in enumerate(wrap(about_it, MAP.width - 28, 20)[:2]):
+        draw_text(screen, line, 20, (MAP.centerx, MAP.y + 305 + i * 21), BONE)
 
     if hosting:
         ready = all(room["ready"][1:])

@@ -36,7 +36,10 @@ def _vitals(screen: pygame.Surface, world: World) -> None:
 
 def _wave(screen: pygame.Surface, world: World) -> None:
     plate(screen, WAVE, SEE_THROUGH)
-    if world.in_wave:
+    if world.quest:
+        title, note = world.quest.objective(world)
+        plate(screen, WAVE.inflate(160, 0), SEE_THROUGH)
+    elif world.in_wave:
         title, note = f"WAVE {world.wave}", f"{world.remaining} zombies left"
         if world.boss_due:
             note += "  ·  boss coming"
@@ -115,7 +118,7 @@ def _boss_bar(screen: pygame.Surface, world: World) -> None:
 def _rage_banner(screen: pygame.Surface, world: World) -> None:
     """Say what just changed, the first seconds of every fifth wave."""
     wave = world.wave
-    if not (world.in_wave and world.wave_time < 4.0 and waves.tier(wave) > waves.tier(max(1, wave - 1))):
+    if world.quest or not (world.in_wave and world.wave_time < 4.0 and waves.tier(wave) > waves.tier(max(1, wave - 1))):
         return
     gained = [round((scale(wave) / scale(wave - 1) - 1) * 100)
               for scale in (waves.hp_scale, waves.speed_scale, waves.damage_scale)]
@@ -144,14 +147,26 @@ def draw_alarms(screen: pygame.Surface, world: World, camera: Camera) -> None:
         where = Vector2(barricade.rect.center)
         if not barricade.alarm or camera.sees(where, 0):
             continue
-        toward = camera.on_screen(where) - HALF
-        toward *= min((HALF.x - 60) / max(abs(toward.x), 1), (HALF.y - 90) / max(abs(toward.y), 1))
-        tip = HALF + toward
-        forward = toward.normalize()
-        side = Vector2(-forward.y, forward.x)
-        points = [tip + forward * 18, tip - forward * 12 + side * 16, tip - forward * 12 - side * 16]
-        pygame.draw.polygon(screen, BLOOD, points)
-        pygame.draw.polygon(screen, INK, points, 2)
+        _arrow(screen, camera.on_screen(where) - HALF, BLOOD)
+
+
+def draw_objective(screen: pygame.Surface, world: World, camera: Camera) -> None:
+    """A green arrow toward what to do next, while it is off screen."""
+    where = world.quest.target(world) if world.quest else None
+    if where is None or camera.sees(where, -40):
+        return
+    _arrow(screen, camera.on_screen(where) - HALF, (110, 220, 130))
+
+
+def _arrow(screen: pygame.Surface, toward: Vector2, colour: tuple) -> None:
+    """At the screen edge, pointing the way."""
+    toward = toward * min((HALF.x - 60) / max(abs(toward.x), 1), (HALF.y - 90) / max(abs(toward.y), 1))
+    tip = HALF + toward
+    forward = toward.normalize()
+    side = Vector2(-forward.y, forward.x)
+    points = [tip + forward * 18, tip - forward * 12 + side * 16, tip - forward * 12 - side * 16]
+    pygame.draw.polygon(screen, colour, points)
+    pygame.draw.polygon(screen, INK, points, 2)
 
 
 def draw_crosshair(screen: pygame.Surface, world: World, mouse: Vector2, camera: Camera) -> None:

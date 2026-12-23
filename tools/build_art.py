@@ -281,6 +281,36 @@ def build_objects(theme: str) -> None:
         outlined(prop).save(ASSETS / "props" / f"{theme}_{number}.png")
 
 
+def build_quest() -> None:
+    """Quest pictures: the people to save, what to collect, the way out and the helicopter."""
+    folder = ASSETS / "quest"
+    folder.mkdir(parents=True, exist_ok=True)
+    art = keyed(RAW / "civilians.jpg")
+    people = [alone(art.crop(box)) for box in blobs(art, 24)]  # 4 people x 6 walk frames
+    scale = 70 / max(max(p.size) for p in people)
+    people = [shrink(p, scale) for p in people]
+    cell = max(max(p.size) for p in people) + 4
+    sheet = Image.new("RGBA", (cell * 6, cell * 4))
+    for i, person in enumerate(people):
+        sheet.alpha_composite(person, (i % 6 * cell + (cell - person.width) // 2,
+                                       i // 6 * cell + (cell - person.height) // 2))
+    sheet.save(folder / "civilians.png")
+
+    art = keyed(RAW / "quest_objects.jpg")
+    fuel, syringe, left, right = sorted(blobs(art, 4))
+    gate = (left[0], min(left[1], right[1]), right[2], max(left[3], right[3]))
+    for name, box, longest in (("fuel", fuel, 46), ("syringe", syringe, 52), ("gate", gate, TILE * 4)):
+        picture = art.crop(box)
+        picture.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+        outlined(picture).save(folder / f"{name}.png")
+
+    art = keyed(RAW / "heli.jpg")
+    for name, box, longest in zip(("heli", "rotor"), sorted(blobs(art, 2)), (460, 380)):
+        picture = art.crop(box)
+        picture.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+        picture.save(folder / f"{name}.png")
+
+
 def build_planks() -> None:
     art = keyed(RAW / "planks.jpg")
     for number, box in enumerate(blobs(art, 4)):
@@ -346,6 +376,7 @@ def main() -> None:
     build_players()
     build_planks()
     build_icons()
+    build_quest()
     build_effect("grave", 4, 70)
     build_effect("fire", 5, 60)
     cells = {}

@@ -12,6 +12,7 @@ from engine.scene_manager import Scene
 from systems import coop, zerotier
 from systems.characters import ROSTER
 from systems.profile import NAME_LENGTH, Profile, clean_name
+from systems.quests import MODES
 from systems.tasks import LIMIT, Task
 from ui import loader, lobby
 from ui.coop_scene import CoopPlayScene
@@ -168,6 +169,11 @@ class CoopScene(Scene):
             self.host.theme = themes[(themes.index(self.host.theme) + step) % len(themes)]
             self.host.announce()
 
+    def _mode(self) -> None:
+        if self.host:
+            self.host.mode = (self.host.mode + 1) % len(MODES)
+            self.host.announce()
+
     def _rename(self) -> None:
         self.before, self.draft = self.state, self.profile.name
         self._go("name")
@@ -259,6 +265,8 @@ class CoopScene(Scene):
                 self._toggle_ready()
             elif key == pygame.K_n:
                 self._rename()
+            elif key == pygame.K_q:
+                self._mode()
             elif key in (pygame.K_LEFT, pygame.K_RIGHT):
                 self._survivor(-1 if key == pygame.K_LEFT else 1)
             elif key in (pygame.K_UP, pygame.K_DOWN):
@@ -288,6 +296,8 @@ class CoopScene(Scene):
                 self._survivor(-1 if lobby.ME_PREV.collidepoint(pos) else 1)
             elif lobby.MAP_PREV.collidepoint(pos) or lobby.MAP_NEXT.collidepoint(pos):
                 self._map(-1 if lobby.MAP_PREV.collidepoint(pos) else 1)
+            elif lobby.MODE.collidepoint(pos):
+                self._mode()
             elif lobby.RENAME.collidepoint(pos):
                 self._rename()
             elif lobby.GO.collidepoint(pos):
@@ -390,6 +400,7 @@ class CoopScene(Scene):
 
     def _draw_lobby(self, screen: pygame.Surface, mouse: tuple) -> None:
         room = self.lobby if not self.host else {
-            "theme": self.host.theme, "characters": self.host.characters, "names": self.host.names,
+            "theme": self.host.theme, "mode": self.host.mode, "characters": self.host.characters,
+            "names": self.host.names,
             "ready": self.host.ready, "you": 0}
         lobby.draw_lobby(screen, mouse, room, self.code, bool(self.host), self.note)

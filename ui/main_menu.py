@@ -7,7 +7,8 @@ from ui import ambient as fx, loader, update_prompt
 from engine.animation import Animation
 from engine.scene_manager import Scene
 from entities.zombie import KINDS
-from systems import updates
+from systems import quests, updates
+from systems.quests import MODES
 from systems.characters import BY_NAME
 from systems.profile import Profile
 from ui.coop_menu import CoopScene
@@ -24,6 +25,7 @@ HELP = (
 SURVIVORS = pygame.Rect(config.WIDTH - 296, 22, 276, 44)
 COOP = pygame.Rect(20, 22, 200, 44)
 CARD = (228, 128)
+MODE = pygame.Rect(config.WIDTH // 2 - 160, 386, 320, 34)
 # a little life on each location card: (effect, x, y as a share of the card, phase)
 TEASERS = {
     "forest": [(fx.firefly, x / 7, 0.3 + x % 3 * 0.2, x / 6) for x in range(1, 7)] + [(fx.leaf, 0.5, 0.4, 0.2)],
@@ -43,6 +45,7 @@ def card(index: int) -> pygame.Rect:
 
 class TitleScene(Scene):
     selected = 0  # remembered between visits
+    mode = 0  # systems.quests.MODES, remembered too
     notice = ""  # why the player is back here, until they press something
 
     def __init__(self) -> None:
@@ -67,7 +70,12 @@ class TitleScene(Scene):
 
     def _play(self) -> None:
         loader.flash("Building the map...")
-        self.next = PlayScene(back=TitleScene, theme=self.themes[TitleScene.selected])
+        mode = TitleScene.mode
+        self.next = PlayScene(back=TitleScene, theme=self.themes[TitleScene.selected],
+                              level=mode - 1 if mode else None)
+
+    def _cycle(self, step: int) -> None:
+        TitleScene.mode = (TitleScene.mode + step) % len(MODES)
 
     def _survivors(self) -> None:
         self.next = RosterScene(back=TitleScene)
@@ -89,6 +97,10 @@ class TitleScene(Scene):
                 self._coop()
             elif event.key == pygame.K_c:
                 self._survivors()
+            elif event.key in (pygame.K_q, pygame.K_DOWN, pygame.K_s):
+                self._cycle(1)
+            elif event.key in (pygame.K_UP, pygame.K_w):
+                self._cycle(-1)
             elif event.key in (pygame.K_LEFT, pygame.K_a):
                 self._select(TitleScene.selected - 1)
             elif event.key in (pygame.K_RIGHT, pygame.K_d):
@@ -96,6 +108,8 @@ class TitleScene(Scene):
             elif 0 <= event.key - pygame.K_1 < len(self.themes):
                 self._select(event.key - pygame.K_1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if MODE.collidepoint(event.pos):
+                self._cycle(1)
             if COOP.collidepoint(event.pos):
                 self._coop()
             if SURVIVORS.collidepoint(event.pos):
@@ -134,10 +148,14 @@ class TitleScene(Scene):
                        pygame.time.get_ticks() / 1000, phase)
             screen.set_clip(None)
             draw_text(screen, config.THEMES[theme], 27, (rect.centerx, rect.bottom + 20), BONE if chosen else DIM)
+        mode, theme = TitleScene.mode, self.themes[TitleScene.selected]
+        button(screen, MODE, f"{MODES[mode]}  (Q)", "primary" if mode else "plain", mouse)
+        about = quests.about(theme, mode - 1) if mode else "Survive the waves for as long as you can. A boss every tenth."
+        draw_text(screen, about, 22, (middle, 436), AMBER if mode else DIM)
         for i, (walker, kind) in enumerate(zip(self.walkers, BESTIARY)):
             x = middle + (i - (len(BESTIARY) - 1) / 2) * 148
-            big = pygame.transform.smoothscale_by(walker.frame, 0.7)
-            screen.blit(big, big.get_rect(center=(x, 470)))
+            big = pygame.transform.smoothscale_by(walker.frame, 0.56)
+            screen.blit(big, big.get_rect(center=(x, 500)))
             draw_text(screen, kind.name.title(), 24, (x, 552), DIM)
         plate(screen, pygame.Rect(middle - 470, 582, 940, 88))
         for i, line in enumerate(HELP):

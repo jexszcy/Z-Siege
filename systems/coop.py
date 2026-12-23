@@ -18,6 +18,7 @@ import version
 from systems import items, net, throwables
 from systems.characters import BY_NAME
 from systems.profile import clean_name
+from systems.quests import MODES
 from systems.weapons import WEAPONS
 from systems.world import Controls, World
 
@@ -112,7 +113,10 @@ def room(message: dict) -> dict:
             or not 0 <= you < len(characters) or any(c not in BY_NAME for c in characters) \
             or len(names) != len(characters):
         raise ValueError("bad room")
-    checked = {"theme": theme, "characters": characters, "you": you,
+    mode = message["mode"]
+    if type(mode) is not int or not 0 <= mode < len(MODES):
+        raise ValueError("bad mode")
+    checked = {"theme": theme, "mode": mode, "characters": characters, "you": you,
                "names": [clean_name(n) or f"Player {i + 1}" for i, n in enumerate(names)]}
     if message["type"] == "start":
         checked["seed"] = int(_number(message["seed"], 2 ** 32))
@@ -147,6 +151,7 @@ class Host:
         self.theme = next(iter(config.THEMES))
         self.characters = [character]
         self.names = [name]
+        self.mode = 0  # systems.quests.MODES: survival, or a quest's difficulty
         self.ready = [False]  # the host's "ready" is pressing Start
         self.starts_at: float | None = None  # when the countdown ends
         self.guests: list[net.Link | None] = []  # player 1 onwards
@@ -196,7 +201,8 @@ class Host:
             link.send(self._room("lobby") | {"ready": self.ready, "you": number})
 
     def _room(self, kind: str) -> dict:
-        return {"type": kind, "theme": self.theme, "characters": self.characters, "names": self.names}
+        return {"type": kind, "theme": self.theme, "mode": self.mode, "characters": self.characters,
+                "names": self.names}
 
     @property
     def all_ready(self) -> bool:

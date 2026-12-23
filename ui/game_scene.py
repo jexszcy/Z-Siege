@@ -13,8 +13,9 @@ from systems.profile import Profile
 from systems.world import Controls, World
 from ui import loader, overlays
 from ui.camera import Camera, canvas_size
-from ui.hud import draw_alarms, draw_crosshair, draw_hud
+from ui.hud import draw_alarms, draw_crosshair, draw_hud, draw_objective
 from ui.minimap import MiniMap
+from ui.quest_view import preload as preload_quest
 from ui.shop import ShopView
 from ui.widgets import shade
 from ui.world_view import draw_prompt, draw_world, preload, zombie_art
@@ -24,13 +25,18 @@ SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, 
 
 
 class PlayScene(Scene):
-    def __init__(self, back: Callable[[], Scene], theme: str, world: World | None = None) -> None:
-        self.back, self.theme = back, theme
+    def __init__(self, back: Callable[[], Scene], theme: str, world: World | None = None,
+                 level: int | None = None) -> None:
+        self.back, self.theme, self.level = back, theme, level
         self.profile = Profile.load()
-        self.world = world or World(GameMap(theme), character=self.profile.chosen)
+        self.world = world or World(GameMap(theme, level=level), character=self.profile.chosen)
         self.banked = 0  # this run's tags already saved
         for player in self.world.players:
             preload(theme, player.character.key)
+        preload_quest(self.world)
+        if self.world.quest and theme == "warehouse":
+            for boss in bosses.BOSSES:
+                assets.sheet(*zombie_art(theme, boss.kind.name))
         self.minimap = MiniMap(self.world)
         self.mouse = Vector2(pygame.mouse.get_pos())
         self.fire_pressed = False
@@ -42,6 +48,9 @@ class PlayScene(Scene):
         self.shake = 0.0
         self.view = self.world.player.view  # eases toward what the scope and gun allow
         self.canvas = pygame.Surface(canvas_size(config.VIEW_MAX)).convert()
+        first = self.canvas.subsurface((0, 0, *canvas_size(self.view)))  # paint the ground around the start now,
+        corner = -Camera(self.world.player.pos, view=self.view).to_screen(Vector2())  # not on the first frame
+        self.world.map.draw(first, (round(corner.x), round(corner.y)))
 
     def handle(self, event: pygame.event.Event) -> None:
         if event.type == pygame.MOUSEMOTION:
@@ -83,7 +92,7 @@ class PlayScene(Scene):
 
     def _restart(self) -> None:
         loader.flash("Building the map...")
-        self.next = PlayScene(self.back, self.theme)
+        self.next = PlayScene(self.back, self.theme, level=self.level)
 
     def _key(self, key: int) -> None:
         if self.world.over:
@@ -161,7 +170,7 @@ class PlayScene(Scene):
         """What follows the simulation: saving, the camera, the noise."""
         if self._playing:
             self.shake *= max(0.0, 1 - 12 * dt)
-        if not self.world.in_wave and (boss := bosses.for_wave(self.world.wave + 1)):
+        if not (self.world.in_wave or self.world.quest) and (boss := bosses.for_wave(self.world.wave + 1)):
             # its sheet is big: read it during the break, not as it walks on
             assets.sheet(*zombie_art(self.theme, boss.kind.name))
         if self.world.tags > self.banked:  # saved as each wave clears, so closing the window loses nothing
@@ -192,6 +201,7 @@ class PlayScene(Scene):
         if not self.shop_open:  # the shop has its own header; the HUD would show through it
             draw_prompt(screen, self.world, camera)
             draw_alarms(screen, self.world, camera)
+            draw_objective(screen, self.world, camera)
             draw_hud(screen, self.world)
             self.minimap.draw(screen, self.world)
 
@@ -205,8 +215,7 @@ class PlayScene(Scene):
             draw_crosshair(screen, self.world, self.mouse, camera)
 
     def _death(self, screen: pygame.Surface) -> None:
-        overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme],
-                            self.world.tags, self.profile.tags)
+        overlays.draw_death(screen, self.mouse, self.world, config.THEMES[self.theme], self.profile.tags)
 
     def _pause_screen(self, screen: pygame.Surface) -> None:
         overlays.draw_pause(screen, self.mouse, self.quit_armed)

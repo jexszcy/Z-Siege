@@ -12,7 +12,7 @@ from entities.player import Player
 from entities.projectile import Bolt, Bullet, Casing, Effect, Pickup, Pool, Thrown
 from entities.zombie import KINDS, Zombie
 from maps.generator import Cell, GameMap
-from systems import bosses, characters, items, throwables, waves
+from systems import bosses, characters, items, quests, throwables, waves
 from systems.barricades import Barricade
 from systems.pathfinding import flow_search, neighbours
 from systems.weapons import WEAPONS, Gun
@@ -56,7 +56,7 @@ class World:
         self.rng = random.Random(seed)
         self.players = []
         for key, place in zip(team or (character,), self.PLACES):
-            player = Player(game_map.start + Vector2(place))
+            player = Player(game_map.start + Vector2(place) * (0.55 if game_map.level is not None else 1.0))
             player.character = characters.BY_NAME[key]
             player.money = config.START_MONEY
             characters.equip(player.character, player)
@@ -89,10 +89,12 @@ class World:
         self._field_timer = 0.0
         self._field_goal: tuple = ()
         self._search = None  # flow field being built, a slice per frame
+        self.won = False
+        self.quest = quests.create(self) if game_map.level is not None else None
 
     @property
     def over(self) -> bool:
-        return not self.standing()
+        return self.won or not self.standing()
 
     def standing(self) -> list[Player]:
         return [p for p in self.players if p.hp > 0]
@@ -130,12 +132,15 @@ class World:
 
     def leave(self, who: int) -> None:
         self.players[who].gone, self.players[who].hp = True, 0.0
+        if self.quest:
+            self.quest.dropped(self, who)
 
     def checksum(self) -> int:
         """Equal on every machine while they agree on what happened."""
         state = (self.wave, self.kills, self.rng.getstate()[1][-4:], self.rng.getstate()[1][0],
                  [(p.pos.x, p.pos.y, p.hp, p.money) for p in self.players],
-                 [(z.pos.x, z.pos.y, z.hp) for z in self.zombies])
+                 [(z.pos.x, z.pos.y, z.hp) for z in self.zombies],
+                 self.quest.state() if self.quest else ())
         return zlib.crc32(repr(state).encode())
 
     @property
@@ -282,7 +287,10 @@ class World:
         if self.over:
             return
         viewer = self.player
-        self._update_waves(dt)
+        if self.quest:
+            self.quest.update(self, dt)
+        else:
+            self._update_waves(dt)
         for self.player, wanted in zip(self.players, controls):
             if self.player.hp > 0:
                 self._update_player(dt, wanted)
@@ -341,14 +349,18 @@ class World:
             self.in_wave = False
             self.break_left = config.BREAK_TIME
 
+    def seen(self, spot: Vector2) -> bool:
+        """Is it on anyone's screen?"""
+        for player in self.standing():
+            zoom = config.ZOOM / player.view
+            if (abs(spot.x - player.pos.x) <= config.WIDTH / zoom / 2 + 40
+                    and abs(spot.y - player.pos.y) <= config.HEIGHT / zoom / 2 + 40):
+                return True
+        return False
+
     def spawn_point(self) -> Vector2:
         """Anywhere outside the walls, as long as the player cannot see it appear."""
-        def seen(spot: Vector2, player: Player) -> bool:
-            zoom = config.ZOOM / player.view
-            return (abs(spot.x - player.pos.x) <= config.WIDTH / zoom / 2 + 40
-                    and abs(spot.y - player.pos.y) <= config.HEIGHT / zoom / 2 + 40)
-
-        hidden = [s for s in self.map.spawns if not any(seen(s, p) for p in self.standing())]
+        hidden = [s for s in self.map.spawns if not self.seen(s)]
         return self.rng.choice(hidden or self.map.spawns)
 
     def _make(self, name: str, pos: Vector2, jitter: float = 0.0) -> Zombie:
@@ -385,6 +397,9 @@ class World:
     def blocked(self, pos: Vector2, radius: float, old: Vector2, planks: bool = True) -> bool:
         """Would a circle at pos overlap a wall, or (with planks) a barricade it was not already inside?"""
         tile = self.map.tile
+        safe = self.quest.sanctuary if planks and self.quest else None
+        if safe and safe.left - radius < pos.x < safe.right + radius and safe.top - radius < pos.y < safe.bottom + radius:
+            return True  # no zombie sets foot in the safe room
         # Most of the map is open ground, and this is asked a thousand times a step: answer that first.
         if self._near_solid is None:
             self._near_solid = {(x + i, y + j) for x, y in (*self.map.walls, *self.barricade_at)
@@ -842,7 +857,9 @@ class World:
         if self._search is None and (self._field_timer <= 0 or (goal != self._field_goal and self._field_timer < 0.75)):
             # Stronger barricades are a longer "detour", so zombies favour broken openings.
             extra = {c: b.hp / 10 for c, b in self.barricade_at.items() if b.intact}
-            self._search = flow_search(goal[0], self.map.cols, self.map.rows, self.map.walls, extra, also=goal[1:])
+            reach = self.quest.reach if self.quest and self.quest.reach else math.inf
+            self._search = flow_search(goal[0], self.map.cols, self.map.rows, self.map.walls, extra, also=goal[1:],
+                                       reach=reach)
             self._field_goal = goal
             self._field_timer = 1.0
 
@@ -987,7 +1004,9 @@ class World:
         distance = toward.length()
         if distance:
             zombie.angle = math.atan2(toward.y, toward.x)
-            zombie.pos += toward * min(1.0, zombie.kind.fly_speed * zombie.speed_scale * dt / distance)
+            ahead = zombie.pos + toward * min(1.0, zombie.kind.fly_speed * zombie.speed_scale * dt / distance)
+            if not (self.quest and self.quest.sanctuary and self.quest.sanctuary.collidepoint(ahead)):
+                zombie.pos.update(ahead)
         zombie.attacking = False
         radius = zombie.girth
         nowhere = Vector2(-1e6, -1e6)  # as "old position": planks then count as solid
@@ -1075,6 +1094,9 @@ class World:
             bolt.life -= dt
             struck = next((p for p in self.standing()
                            if segment_hit(bolt.pos, end, p.pos, config.PLAYER_RADIUS + 5) is not None), None)
+            safe = self.quest.sanctuary if self.quest else None
+            if safe and safe.collidepoint(end):
+                continue
             if struck:
                 struck.hurt(bolt.damage)
                 self.events.append("hurt")

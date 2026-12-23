@@ -33,7 +33,7 @@ from ui.coop_menu import CoopScene
 from ui.coop_scene import CoopPlayScene
 from ui.loader import Leaving
 from systems.tasks import Task
-from ui.minimap import RECT, ZOMBIES, MiniMap
+from ui.minimap import ZOMBIES, MiniMap
 from ui import overlays
 from ui.ambient import Ambient
 from ui.camera import Camera
@@ -239,7 +239,7 @@ def test_minimap() -> None:
     minimap.draw(screen, world)
     for pos, colour in ((zombie.pos, ZOMBIES["brute"][0]), (world.player.pos, (80, 200, 255))):
         point = minimap.point(pos)
-        assert RECT.collidepoint(point)
+        assert minimap.rect.collidepoint(point)
         assert screen.get_at((int(point.x), int(point.y)))[:3] == colour
 
 
@@ -1161,6 +1161,178 @@ def test_coop_is_deterministic() -> None:
     assert int(there.stdout.split()[-1]) == here, "the two machines would fall out of step"
 
 
+def quest_world(theme: str, level: int, team: tuple = ("survivor",), seed: int = 3) -> World:
+    return World(GameMap(theme, seed=seed, level=level), seed=seed, team=team)
+
+
+def play_quest(world: World, seconds: float = 0.0) -> None:
+    """Carry the players to each thing the arrow would point at, until the quest is won."""
+    quest = world.quest
+    for _ in range(4000):
+        if world.won:
+            return
+        for player in world.players:
+            player.hp = player.max_hp
+        if world.map.theme == "warehouse":
+            world.break_left = 0.0
+            for zombie in [z for z in world.zombies if z.boss]:
+                world.damage_zombie(zombie, 1e9)
+        else:
+            spot = quest.target(world) or quest.goal
+            if world.map.theme == "forest":
+                trail = quest.trails[0]
+                if spot == quest.goal:  # followers need the walk home, not a jump
+                    safe = quest.sanctuary
+                    for step in range(1, 13):
+                        world.player.pos.update(world.player.pos.lerp(safe.center, step / 12))
+                        for _ in range(4):
+                            quest.step(world, 0.1)
+                else:
+                    trail.clear()
+                    for npc in quest.following(0):
+                        npc.pos.update(spot)
+            if world.map.theme != "forest" or spot != quest.goal:
+                world.player.pos.update(spot)
+        world.update(DT, *(Controls() for _ in world.players))
+    raise AssertionError(f"{world.map.theme} quest stuck at {quest.done}/{quest.need}")
+
+
+def test_quest_maps() -> None:
+    """Everything can be walked to, from where the players start."""
+    for theme, level, seed in ((t, l, s) for t in config.THEMES for l in range(3) for s in range(2)):
+        game_map = GameMap(theme, seed=seed, level=level)
+        plan = game_map.plan
+        reach = flow_field(plan.start, plan.cols, plan.rows, game_map.walls, {})
+        wanted = [plan.goal, *plan.spots] if theme != "warehouse" else []
+        assert all(c in reach for c in wanted), (theme, level, seed)
+        world = World(game_map, seed=seed, team=("survivor",) * 4)
+        for player in world.players:
+            assert not world.blocked(player.pos, config.PLAYER_RADIUS, player.pos, planks=False), (theme, level)
+        assert plan.cols * plan.rows > 1.5 * config.MAP_SIZE[0] * config.MAP_SIZE[1], (theme, "much bigger")
+        if theme == "warehouse":
+            assert len(game_map.layout.interior) > 2.5 * len(GameMap(theme, seed=seed).layout.interior)
+            assert len(game_map.barricade_cells) >= 8 and game_map.spawns
+        else:
+            quest = world.quest
+            assert theme == "graveyard" or len(quest.items) + len(quest.npcs) >= quest.need, (theme, level)
+
+
+def test_maze_dead_ends() -> None:
+    def dead_ends(level: int) -> int:
+        game_map = GameMap("graveyard", seed=5, level=level)
+        left, top = min(game_map.layout.interior)
+        count = 0
+        for i in range(18):
+            for j in range(13):
+                x, y = left + i * 4, top + j * 4
+                ways = sum((x + dx, y + dy) not in game_map.walls for dx, dy in ((3, 1), (-1, 1), (1, 3), (1, -1)))
+                count += ways == 1
+        return count
+
+    few, some, all_of_them = dead_ends(0), dead_ends(1), dead_ends(2)
+    assert few < some < all_of_them, (few, some, all_of_them)
+
+
+def test_quests_can_be_won() -> None:
+    for theme in config.THEMES:
+        for level in (0, 2):
+            world = quest_world(theme, level)
+            run(world, 0.5)
+            play_quest(world)
+            assert world.won and world.over and world.tags >= 60, theme
+
+
+def test_quest_rules() -> None:
+    world = quest_world("forest", 0)
+    quest = world.quest
+    assert not world.blocked(world.player.pos, 16, world.player.pos, planks=False)
+    assert world.blocked(Vector2(quest.sanctuary.center), 16, quest.goal), "no zombie in the safe room"
+    world = quest_world("hospital", 0)
+    quest = world.quest
+    sick = quest.npcs[0]
+    world.player.pos.update(sick.pos)
+    world.update(DT, Controls())
+    assert quest.done == 0 and world.player.hp < world.player.max_hp, "without a syringe it bites"
+    quest.carried[0] = 1
+    world.player.pos.update(sick.pos)
+    world.update(DT, Controls())
+    assert quest.done == 1 and quest.carried[0] == 0
+    world = quest_world("highway", 1, ("survivor", "survivor"))
+    quest = world.quest
+    quest.carried[1] = 3
+    world.players[1].pos.x += 400  # out of the other's reach
+    world.players[1].hp = 0
+    before = len(quest.items)
+    run(world, 0.1)
+    assert len(quest.items) == before + 3 and not quest.carried[1], "the fallen put down what they held"
+    for _ in range(int(21 / DT)):
+        world.players[0].hp = world.players[0].max_hp
+        world.update(DT, Controls(), Controls())
+    assert world.players[1].hp > 0, "and get up again next to a team mate"
+    world = quest_world("warehouse", 1)
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert sorted(z.boss.title for z in world.zombies if z.boss) == ["Patient Zero", "The Sprinter"]
+    world = quest_world("warehouse", 2)
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert sum(1 for z in world.zombies if z.boss) == 8
+    assert all(z.pos.distance_to(world.player.pos) < 1400 and not world.seen(z.pos) for z in world.zombies if z.boss), \
+        "they arrive from off screen, not from the far end of the map"
+
+
+def test_quest_hordes() -> None:
+    world = quest_world("highway", 2)
+    for _ in range(int(60 / DT)):
+        world.player.hp = world.player.max_hp
+        world.update(DT, Controls())
+    assert 8 <= len(world.zombies) <= 55
+    assert min(z.pos.distance_to(world.player.pos) for z in world.zombies) < 600, "they find you"
+    world.quest.done = 45
+    world.update(DT, Controls())
+    assert world.quest.final and {"flyer", "runner"} & set(world.quest.queue)
+
+
+def quest_replay(theme: str, steps: int = 700) -> int:
+    world = quest_world(theme, 2, ("survivor", "juggernaut"), seed=11)
+    for step in range(steps):
+        turn = Vector2(1, 0).rotate(step * 0.7)
+        keys = [Controls(Vector2(turn), world.players[i].pos + turn * 200, step % 9 == 0, True) for i in range(2)]
+        for player in world.players:
+            player.hp = player.max_hp
+        world.update(coop.TICK, *keys)
+    return world.checksum()
+
+
+def test_quests_are_deterministic() -> None:
+    random.seed()
+    here = [quest_replay(theme) for theme in ("forest", "hospital")]
+    code = "import pygame, test_game; pygame.init(); pygame.display.set_mode((8, 8)); " \
+           "print(test_game.quest_replay('forest'), test_game.quest_replay('hospital'))"
+    there = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env=os.environ | {"PYTHONHASHSEED": "7"}, cwd=Path(__file__).parent)
+    assert [int(n) for n in there.stdout.split()[-2:]] == here
+
+
+def test_quest_screens() -> None:
+    screen = pygame.display.get_surface()
+    for theme in config.THEMES:
+        scene = PlayScene(TitleScene, theme, level=1)
+        for _ in range(90):
+            scene.update(DT)
+        scene.draw(screen)
+        scene.world.player.pos.update(scene.world.quest.goal)
+        scene.draw(screen)
+        scene.world.won = True
+        scene.draw(screen)
+    title = TitleScene()
+    title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q))
+    title.draw(screen)
+    title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
+    assert title.next.world.quest and title.next.level == 0
+    TitleScene.mode = 0
+
+
 def test_coop_rejects_nonsense() -> None:
     good = coop.clean(coop.idle() | {"acts": [["buy_item", "medkit"], ["throw", [1, 2]]]})
     assert good["acts"] == [["buy_item", "medkit"], ["throw", [1, 2]]]
@@ -1196,7 +1368,7 @@ def test_coop_over_sockets() -> None:
     guest = coop.Client("127.0.0.1", "K7QF2M", "juggernaut", port=host.port)
     heard = []
     until(lambda: heard, host.poll, lambda: heard.extend(guest.poll()))
-    assert coop.room(heard[0]) == {"theme": "forest", "characters": ["survivor", "juggernaut"], "you": 1,
+    assert coop.room(heard[0]) == {"theme": "forest", "mode": 0, "characters": ["survivor", "juggernaut"], "you": 1,
                                    "names": ["Player", "Player"], "ready": [False, False]}
 
     assert not host.begin_countdown(), "nobody starts over someone who is not ready"

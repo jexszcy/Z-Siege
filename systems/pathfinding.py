@@ -14,7 +14,7 @@ def neighbours(cell: Cell, cols: int, rows: int):
 
 
 def flow_search(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[Cell, float],
-                chunk: int = 700, also: tuple = ()) -> Iterator[dict[Cell, float] | None]:
+                chunk: int = 700, also: tuple = (), reach: float = float("inf")) -> Iterator[dict[Cell, float] | None]:
     """Search a slice per step so a big map never stalls one frame.
 
     Yields None while working, then the finished cost from every reachable cell to goal.
@@ -26,6 +26,8 @@ def flow_search(goal: Cell, cols: int, rows: int, walls: set[Cell], extra: dict[
     known, far = cost.get, float("inf")
     while queue:
         total, cell = heapq.heappop(queue)
+        if total > reach:
+            break  # farther than anyone needs to find a way from
         if total > cost[cell]:
             continue
         step = total + 1.0 + extra.get(cell, 0.0)  # moving from a neighbour into cell

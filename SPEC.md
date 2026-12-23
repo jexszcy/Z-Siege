@@ -3,6 +3,24 @@
 Top-down 2D zombie survival for Windows. Plays offline alone or online with friends, CPU only. Replaces the earlier tower defense
 spec (see git history), which was not the intended game.
 
+## Quest mode
+
+Chosen next to the place (title screen or co-op lobby), with a difficulty: peaceful, contagious or
+deadly. No waves: each place has one job, on a much larger map, with zombies trickling in, hordes
+every half minute or so, and nastier kinds once the job is 80 % done.
+
+| Place | Job | Peaceful / contagious / deadly |
+|---|---|---|
+| Forest | Rescue survivors: they follow (5 at most) to a safe room no zombie can enter. | 10 / 20 / 50 |
+| Highway | Carry cans of fuel (5 at most) to the helicopter. | 10 / 20 / 50 |
+| Hospital | Find syringes and cure the sick, who bite anyone without one. Some syringes lie in the yard. | 10 / 20 / 50 |
+| Graveyard | Find the gate of a maze. | few / some / all dead ends |
+| Warehouse | Bosses, in a compound about three times the survival size. | 1 then 1 / 2 then 2 / all eight, twice |
+
+Finishing pays 60 / 150 / 400 dog tags. In co-op a fallen player gets up after 20 s next to a team
+mate, and what they carried is put down where they fell. Called-up zombies (boss hordes,
+skeletons) pay a fifth of the usual and rarely drop supplies.
+
 ## Commands
 
     .\.venv\Scripts\python.exe main.py          # play
