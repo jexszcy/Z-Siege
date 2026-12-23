@@ -3,6 +3,7 @@ import random
 
 import os
 import tempfile
+import zipfile
 from pathlib import Path
 
 os.environ["GUNTROLLER_SAVE"] = str(Path(tempfile.mkdtemp()) / "save.json")  # never the real progress
@@ -13,11 +14,12 @@ import pygame
 from pygame import Vector2
 
 import config
+import version
 from engine.animation import frame_index
 from entities.zombie import KINDS
 from maps.generator import GameMap
 from systems.pathfinding import flow_field
-from systems import bosses, characters, throwables, waves
+from systems import bosses, characters, throwables, updates, waves
 from systems.profile import Profile
 from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
@@ -1025,6 +1027,51 @@ def test_survivors_and_save() -> None:
         for gun in WEAPONS:
             scene.world.player.guns, scene.world.player.index = [Gun(gun)], 0
             scene.draw(screen)
+
+
+def release(tag: str, repo: str = "o/g") -> dict:
+    ours = f"https://github.com/{repo}/releases"
+    return {"tag_name": tag, "html_url": f"{ours}/tag/{tag}", "body": "- more zombies",
+            "assets": [{"browser_download_url": f"{ours}/download/{tag}/Guntroller-{tag}.zip"}]}
+
+
+def test_update_check() -> None:
+    found = updates.newer(release("v1.10.0"), "o/g", "1.9.0")
+    assert found and found.version == "1.10.0" and found.download.endswith(".zip"), "1.10 is newer than 1.9"
+    for tag in ("v1.0.0", "v0.9.9", "nightly", ""):
+        assert updates.newer(release(tag), "o/g", "1.0.0") is None, tag
+    assert updates.newer(release("v9.0.0", "evil/g"), "o/g", "1.0.0") is None, "only our own repository"
+    updater = updates.Updater()
+    updater.check("")
+    assert not updater.pending, "no repository yet, no check"
+
+
+def test_update_prompt() -> None:
+    screen = pygame.display.get_surface()
+    saved, updates.current = updates.current, updates.Updater()
+    updates.current.offer = updates.newer(release("v9.9.9"), "o/g")
+    try:
+        title = TitleScene()
+        title.draw(screen)
+        title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c))
+        assert title.next is None, "the prompt is in front of the menu"
+        title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+        assert not updates.current.pending
+    finally:
+        updates.current = saved
+
+
+def test_update_package() -> None:
+    folder = Path(tempfile.mkdtemp())
+    with zipfile.ZipFile(folder / "update.zip", "w") as zipped:
+        zipped.writestr("Guntroller/Guntroller.exe", "new")
+    new = updates.stage(folder / "update.zip")
+    assert (new / "Guntroller.exe").read_text() == "new"
+    assert "o''brien" in updates.swap_command(new, folder / "o'brien", 1), "quotes are escaped"
+
+
+def test_changelog_has_this_version() -> None:
+    assert f"## v{version.VERSION} " in Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
 
 
 def main() -> None:

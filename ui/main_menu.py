@@ -1,11 +1,13 @@
 import pygame
 
 import config
+import version
 from engine import asset_manager as assets
-from ui import ambient as fx
+from ui import ambient as fx, update_prompt
 from engine.animation import Animation
 from engine.scene_manager import Scene
 from entities.zombie import KINDS
+from systems import updates
 from systems.characters import BY_NAME
 from systems.profile import Profile
 from ui.game_scene import PlayScene
@@ -67,7 +69,9 @@ class TitleScene(Scene):
         self.next = RosterScene(back=TitleScene)
 
     def handle(self, event: pygame.event.Event) -> None:
-        if event.type == pygame.KEYDOWN:
+        if updates.current.pending:
+            update_prompt.handle(updates.current, event)
+        elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_RETURN:
                 self._play()
             elif event.key == pygame.K_c:
@@ -87,6 +91,8 @@ class TitleScene(Scene):
                     self._play()
 
     def update(self, dt: float) -> None:
+        if updates.current.state == "restart":  # the new version is waiting for us to close
+            pygame.event.post(pygame.event.Event(pygame.QUIT))
         for walker in self.walkers:
             walker.update(dt)
 
@@ -120,3 +126,6 @@ class TitleScene(Scene):
         for i, line in enumerate(HELP):
             draw_text(screen, line, 25, (middle, 608 + i * 34), BONE)
         draw_text(screen, "F11: fullscreen    M: mute", 20, (middle, config.HEIGHT - 22), DIM)
+        draw_text(screen, f"v{version.VERSION}", 20, (config.WIDTH - 14, config.HEIGHT - 12), DIM, "bottomright")
+        if updates.current.pending:
+            update_prompt.draw(screen, updates.current, mouse)

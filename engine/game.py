@@ -2,6 +2,7 @@ import pygame
 
 import config
 from engine import audio
+from systems import updates
 from engine.scene_manager import SceneManager
 from ui.main_menu import TitleScene
 
@@ -17,6 +18,7 @@ class Game:
         pygame.display.set_caption(config.TITLE)
         self.clock = pygame.time.Clock()
         audio.start_music()
+        updates.current.check()
         self.scenes = SceneManager(TitleScene())
 
     def run(self) -> None:

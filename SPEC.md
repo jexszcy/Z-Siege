@@ -1,6 +1,6 @@
 # Guntroller
 
-Top-down 2D zombie survival for Windows. Offline, CPU only. Replaces the earlier tower defense
+Top-down 2D zombie survival for Windows. Plays offline, CPU only. Replaces the earlier tower defense
 spec (see git history), which was not the intended game.
 
 ## Commands
@@ -12,6 +12,13 @@ spec (see git history), which was not the intended game.
 Pictures were generated with Google Flow and are kept in `art/raw/`; `tools/build_art.py` cuts them
 into game assets; `tools/draw_art.py` draws the few that were not generated (fire, grave, skeleton, the
 three equipment icons). Maps are generated at run time by `maps/generator.py`, audio from `tools/make_sounds.py`.
+
+## Updates
+
+The version is in `version.py`. When `REPO` there names the GitHub repository, the game asks it for the
+latest release at start, in the background, sending nothing about the player. A newer version puts a
+prompt on the title screen: the built game downloads the release zip, closes, copies itself over and
+starts again; run from source it opens the release page. Releases are made with `release.ps1`.
 
 ## Game
 
