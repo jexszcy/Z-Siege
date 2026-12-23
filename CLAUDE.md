@@ -23,6 +23,14 @@ All art comes from Google Flow. Never draw or composite new art in code; `tools/
 cuts, sizes and animates the pictures in `art/raw/`. Generate only in the game's Flow project:
 https://flow.google.com/project/96e81bb1-9cc8-4126-be72-5e4699878b02
 
+## Performance and waiting
+
+Optimization comes before new features: the target is 60 fps on a dual core with integrated graphics.
+Measure before and after anything that runs every frame.
+
+Anything that talks to the network goes through `systems.tasks.Task` (60 s limit) with a loader from
+`ui/loader.py` and takes no input meanwhile. Nothing slow runs on the game's thread.
+
 ## Co-op
 
 Every machine runs the same simulation and only key presses travel, so simulation code must be

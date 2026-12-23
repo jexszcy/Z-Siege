@@ -28,11 +28,11 @@ ZOOM = config.ZOOM
 def blit_turned(screen: pygame.Surface, sheet: str, size: int, row: int, col: int, angle: float,
                 pos: Vector2, alpha: int = 255) -> None:
     degrees = round(math.degrees(angle) / ANGLE_STEP) * ANGLE_STEP % 360
-    image = assets.rotated(sheet, size, row, col, degrees)
+    image, left, top = assets.rotated(sheet, size, row, col, degrees)
     if alpha < 255:
         image = image.copy()
         image.set_alpha(alpha)
-    screen.blit(image, image.get_rect(center=(round(pos.x), round(pos.y))))
+    screen.blit(image, (round(pos.x) + left, round(pos.y) + top))
 
 
 def zombie_art(theme: str, kind: str) -> tuple[str, int]:

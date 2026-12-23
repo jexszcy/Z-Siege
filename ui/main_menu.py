@@ -3,7 +3,7 @@ import pygame
 import config
 import version
 from engine import asset_manager as assets
-from ui import ambient as fx, update_prompt
+from ui import ambient as fx, loader, update_prompt
 from engine.animation import Animation
 from engine.scene_manager import Scene
 from entities.zombie import KINDS
@@ -13,7 +13,7 @@ from systems.profile import Profile
 from ui.coop_menu import CoopScene
 from ui.game_scene import PlayScene
 from ui.roster import RosterScene
-from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, button, draw_text, plate
+from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, button, draw_text, plate, shade
 from ui.world_view import zombie_art
 from utils.resource_paths import resource
 
@@ -43,6 +43,7 @@ def card(index: int) -> pygame.Rect:
 
 class TitleScene(Scene):
     selected = 0  # remembered between visits
+    notice = ""  # why the player is back here, until they press something
 
     def __init__(self) -> None:
         self.themes = list(config.THEMES)
@@ -65,6 +66,7 @@ class TitleScene(Scene):
         self._load_walkers()
 
     def _play(self) -> None:
+        loader.flash("Building the map...")
         self.next = PlayScene(back=TitleScene, theme=self.themes[TitleScene.selected])
 
     def _survivors(self) -> None:
@@ -74,6 +76,10 @@ class TitleScene(Scene):
         self.next = CoopScene(back=TitleScene)
 
     def handle(self, event: pygame.event.Event) -> None:
+        if updates.current.checking:
+            return  # the loader is up
+        if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+            self.notice = updates.current.notice = ""
         if updates.current.pending:
             update_prompt.handle(updates.current, event)
         elif event.type == pygame.KEYDOWN:
@@ -100,6 +106,7 @@ class TitleScene(Scene):
                     self._play()
 
     def update(self, dt: float) -> None:
+        updates.current.watch()
         if updates.current.state == "restart":  # the new version is waiting for us to close
             pygame.event.post(pygame.event.Event(pygame.QUIT))
         for walker in self.walkers:
@@ -137,5 +144,11 @@ class TitleScene(Scene):
             draw_text(screen, line, 25, (middle, 608 + i * 34), BONE)
         draw_text(screen, "F11: fullscreen    M: mute", 20, (middle, config.HEIGHT - 22), DIM)
         draw_text(screen, f"v{version.VERSION}", 20, (config.WIDTH - 14, config.HEIGHT - 12), DIM, "bottomright")
-        if updates.current.pending:
+        if message := self.notice or updates.current.notice:
+            plate(screen, pygame.Rect(middle - 420, 118, 840, 40), PANEL, AMBER)
+            draw_text(screen, message, 24, (middle, 138), AMBER)
+        if updates.current.checking:
+            shade(screen, 200)
+            loader.draw_loader(screen, "Checking for updates...")
+        elif updates.current.pending:
             update_prompt.draw(screen, updates.current, mouse)

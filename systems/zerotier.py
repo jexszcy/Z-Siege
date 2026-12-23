@@ -10,8 +10,12 @@ import ipaddress
 import json
 import os
 import sys
+import tempfile
+import threading
 import time
 import urllib.request
+import winreg
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
@@ -20,6 +24,7 @@ from systems.coop import PORT
 NETWORK = f"ff{PORT:04x}{PORT:04x}000000"
 INSTALLER = "https://download.zerotier.com/dist/ZeroTier%20One.msi"
 RULE = "Guntroller co-op"
+_membership = threading.Lock()
 _direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the token never goes to a proxy
 
 
@@ -40,7 +45,7 @@ def _service_folder() -> Path:
     return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "ZeroTier" / "One"
 
 
-def api(method: str, path: str) -> dict:
+def api(method: str, path: str, patience: float = 5.0) -> dict:
     """Talk to the ZeroTier service on this PC. Raises OSError when it cannot."""
     try:
         port = int((_service_folder() / "zerotier-one.port").read_text())
@@ -57,7 +62,7 @@ def api(method: str, path: str) -> dict:
             request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
                                              headers={"X-ZT1-Auth": key},
                                              data=b"{}" if method == "POST" else None)
-            with _direct.open(request, timeout=5) as reply:
+            with _direct.open(request, timeout=patience) as reply:
                 return json.loads(reply.read() or b"{}")
         except (OSError, ValueError) as error:  # no token there, or a stale one
             failure = error if isinstance(error, OSError) else OSError(str(error))
@@ -71,45 +76,70 @@ def ready() -> bool:
         return False
 
 
-def join(patience: float = 90.0) -> str:
+def join(patience: float = 90.0, cancel: threading.Event | None = None) -> str:
     """Join our network and return this PC's node ID once it has an address there.
 
     The first join makes a network adapter, and the service may not answer while it does.
     """
+    cancel = cancel or threading.Event()
     deadline = time.monotonic() + patience
-    while True:
-        try:
-            api("POST", f"/network/{NETWORK}")
-            if api("GET", f"/network/{NETWORK}").get("assignedAddresses"):
-                return api("GET", "/status")["address"]
-            failure = OSError("ZeroTier did not give this PC an address")
-        except OSError as error:
-            failure = error
-        if time.monotonic() > deadline:
-            raise OSError(f"ZeroTier is not ready: {failure}")
-        time.sleep(0.5)
+    with _membership:  # a leave still under way must finish first, or it would undo this
+        while True:
+            try:
+                api("POST", f"/network/{NETWORK}")
+                if api("GET", f"/network/{NETWORK}").get("assignedAddresses"):
+                    return api("GET", "/status")["address"]
+                failure = OSError("ZeroTier did not give this PC an address")
+            except OSError as error:
+                failure = error
+            if time.monotonic() > deadline or cancel.wait(0.5):
+                raise OSError(f"ZeroTier is not ready: {failure}")
 
 
 def leave() -> None:
+    with _membership:
+        try:
+            api("DELETE", f"/network/{NETWORK}", 20)  # removing the adapter is slow
+        except OSError:
+            pass
+
+
+def installed() -> bool:
     try:
-        api("DELETE", f"/network/{NETWORK}")
+        winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\ZeroTierOneService").Close()
+        return True
     except OSError:
-        pass
+        return False
 
 
-def setup_script(token_copy: Path, game: Path | None) -> str:
+def download(cancel: threading.Event, progress: Callable[[float], None] = lambda fraction: None) -> Path:
+    """Fetch ZeroTier's installer. Its signature is checked by the set-up, with administrator rights."""
+    target = Path(tempfile.mkdtemp(prefix="guntroller-zerotier-")) / "zerotier.msi"
+    request = urllib.request.Request(INSTALLER, headers={"User-Agent": "Guntroller"})
+    with urllib.request.urlopen(request, timeout=15) as reply, target.open("wb") as out:
+        total, got = int(reply.headers.get("Content-Length") or 0), 0
+        while chunk := reply.read(65_536):
+            if cancel.is_set():
+                raise OSError("Stopped")
+            out.write(chunk)
+            got += len(chunk)
+            if total:
+                progress(got / total)
+    return target
+
+
+def setup_script(token_copy: Path, game: Path | None, installer: Path | None = None) -> str:
     """The PowerShell run as administrator, once. It goes on a command line: no double quotes."""
     def quoted(text) -> str:
         return "'" + str(text).replace("'", "''") + "'"
 
     program = f" -Program {quoted(game)}" if game else ""
+    fetch = f"Copy-Item {quoted(installer)} $msi" if installer else "throw 'there is no installer'"
     return "; ".join((
         "$ErrorActionPreference = 'Stop'",
-        "$ProgressPreference = 'SilentlyContinue'",
         "if (-not (Get-Service ZeroTierOneService -ErrorAction SilentlyContinue)) {"
         " $msi = Join-Path $env:SystemRoot ('Temp\\zerotier-' + [guid]::NewGuid() + '.msi')",
-        "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
-        f"Invoke-WebRequest -UseBasicParsing {quoted(INSTALLER)} -OutFile $msi",
+        fetch,  # checked and run from a folder only administrators can change
         "$signed = Get-AuthenticodeSignature $msi",
         "if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notlike '*O=?ZEROTIER, INC.?*')"
         " { throw 'the installer is not signed by ZeroTier' }",
@@ -134,10 +164,10 @@ class _Elevate(ctypes.Structure):  # SHELLEXECUTEINFOW
                 ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
 
 
-def run_setup() -> None:
+def run_setup(installer: Path | None = None) -> None:
     """Install ZeroTier if needed and give the game access. Windows asks the player's permission."""
     game = Path(sys.executable) if getattr(sys, "frozen", False) else None
-    script = setup_script(user_token(), game)
+    script = setup_script(user_token(), game, installer)
     info = _Elevate(cbSize=ctypes.sizeof(_Elevate), fMask=0x40, lpVerb="runas", lpFile="powershell.exe",
                     lpParameters=f'-NoProfile -WindowStyle Hidden -Command "{script}"', nShow=0)
     shell, kernel = ctypes.windll.shell32, ctypes.windll.kernel32
@@ -148,7 +178,7 @@ def run_setup() -> None:
     kernel.GetExitCodeProcess(handle, ctypes.byref(code))
     kernel.CloseHandle(handle)
     if code.value:
-        raise OSError("ZeroTier could not be set up. Check the internet connection and try again.")
+        raise OSError("ZeroTier could not be set up. Try again.")
     deadline = time.monotonic() + 30  # the service takes a moment to answer
     while not ready():
         if time.monotonic() > deadline:

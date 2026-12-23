@@ -5,18 +5,19 @@ import pygame
 from pygame import Vector2
 
 import config
-from engine import audio
+from engine import asset_manager as assets, audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
+from systems import bosses
 from systems.profile import Profile
 from systems.world import Controls, World
-from ui import overlays
+from ui import loader, overlays
 from ui.camera import Camera, canvas_size
 from ui.hud import draw_alarms, draw_crosshair, draw_hud
 from ui.minimap import MiniMap
 from ui.shop import ShopView
 from ui.widgets import shade
-from ui.world_view import draw_prompt, draw_world, preload
+from ui.world_view import draw_prompt, draw_world, preload, zombie_art
 
 SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, "shotgun": 7.0, "sniper": 8.0,
          "rifle": 3.0, "explode": 8.0, "slam": 10.0, "roar": 6.0, "hurt": 4.0}
@@ -81,6 +82,7 @@ class PlayScene(Scene):
         self.next = self.back()
 
     def _restart(self) -> None:
+        loader.flash("Building the map...")
         self.next = PlayScene(self.back, self.theme)
 
     def _key(self, key: int) -> None:
@@ -159,6 +161,9 @@ class PlayScene(Scene):
         """What follows the simulation: saving, the camera, the noise."""
         if self._playing:
             self.shake *= max(0.0, 1 - 12 * dt)
+        if not self.world.in_wave and (boss := bosses.for_wave(self.world.wave + 1)):
+            # its sheet is big: read it during the break, not as it walks on
+            assets.sheet(*zombie_art(self.theme, boss.kind.name))
         if self.world.tags > self.banked:  # saved as each wave clears, so closing the window loses nothing
             self.profile.bank(self.world.tags - self.banked)
             self.banked = self.world.tags

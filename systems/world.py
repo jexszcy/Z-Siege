@@ -84,6 +84,7 @@ class World:
         self.break_left = config.FIRST_BREAK
         self.queue: list[str] = []
         self.spawn_timer = 0.0
+        self._near_solid: set[Cell] | None = None  # cells on or next to a wall or barricade
         self._field: dict[Cell, float] = {}
         self._field_timer = 0.0
         self._field_goal: tuple = ()
@@ -382,6 +383,12 @@ class World:
     def blocked(self, pos: Vector2, radius: float, old: Vector2, planks: bool = True) -> bool:
         """Would a circle at pos overlap a wall, or (with planks) a barricade it was not already inside?"""
         tile = self.map.tile
+        # Most of the map is open ground, and this is asked a thousand times a step: answer that first.
+        if self._near_solid is None:
+            self._near_solid = {(x + i, y + j) for x, y in (*self.map.walls, *self.barricade_at)
+                                for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        if radius <= tile and (int(pos.x // tile), int(pos.y // tile)) not in self._near_solid:
+            return False
         for x in range(int((pos.x - radius) // tile), int((pos.x + radius) // tile) + 1):
             for y in range(int((pos.y - radius) // tile), int((pos.y + radius) // tile) + 1):
                 barricade = self.barricade_at.get((x, y)) if planks else None
@@ -1115,10 +1122,10 @@ class World:
         for i, a in enumerate(crowd):
             for b in crowd[i + 1:]:
                 gap = a.kind.radius + b.kind.radius
+                if a.pos.distance_squared_to(b.pos) >= gap * gap:  # nearly every pair: keep it cheap
+                    continue
                 offset = a.pos - b.pos
                 distance = offset.length()
-                if distance >= gap:
-                    continue
                 push = offset / distance if distance else Vector2(1, 0)
                 push *= (gap - distance) / 2
                 if not a.boss:  # the little ones give way to a boss

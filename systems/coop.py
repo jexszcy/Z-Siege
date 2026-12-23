@@ -22,9 +22,8 @@ from systems.world import Controls, World
 
 PORT = 47624
 MAX_PLAYERS = 4
-TICK = 1 / 30  # one turn
-STEPS = 2  # simulation steps per turn
-CHECK_EVERY = 30  # turns between checksums
+TICK = 1 / 60  # one turn, one simulation step: as smooth as playing alone
+CHECK_EVERY = 60  # turns between checksums
 SILENCE = 20.0  # seconds without a word before a link is given up
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # nothing that reads as something else
 UNREACHABLE = "Could not reach the room. Check the code, and that the host still has it open."
@@ -125,10 +124,8 @@ def apply(world: World, inputs: list) -> None:
         for name, *args in keys["acts"]:
             world.act(who, name, *args)
     keys = [k or idle() for k in inputs]
-    for step in range(STEPS):
-        world.update(TICK / STEPS, *(
-            Controls(Vector2(k["move"]), Vector2(k["aim"]), k["fire"] and not step, k["held"], k["repair"])
-            for k in keys))
+    world.update(TICK, *(Controls(Vector2(k["move"]), Vector2(k["aim"]), k["fire"], k["held"], k["repair"])
+                         for k in keys))
 
 
 # -- the two ends ---------------------------------------------------------------

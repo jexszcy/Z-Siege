@@ -2,6 +2,7 @@
 and nothing can be paused."""
 
 import time
+from collections import deque
 from collections.abc import Callable
 
 import pygame
@@ -11,13 +12,15 @@ from engine.scene_manager import Scene
 from maps.generator import GameMap
 from systems import coop, zerotier
 from systems.world import World, heading
-from ui import overlays
+from ui import loader, overlays
 from ui.camera import Camera
 from ui.game_scene import PlayScene
 from ui.widgets import ALERT, AMBER, BONE, button, draw_bar, draw_text, plate, shade
 
 MIDDLE = config.WIDTH // 2
 LEAVE = pygame.Rect(MIDDLE - 160, 400, 320, 56)
+BUFFER = 4  # turns a guest holds back, so an uneven connection does not show as uneven movement
+STALL = 0.75  # seconds without a turn before the guest is told the game is waiting
 
 
 class CoopPlayScene(PlayScene):
@@ -30,7 +33,8 @@ class CoopPlayScene(PlayScene):
         super().__init__(back, theme, world)
         self.session = session
         self.hosting = isinstance(session, coop.Host)
-        self.backlog = list(backlog)  # turns that came in with the start message
+        self.backlog = list(backlog)  # messages that came in with the start
+        self.queue: deque = deque()  # a guest's turns still to be played
         self.acts: list = []
         self.clock = 0.0
         self.turns = 0
@@ -42,11 +46,11 @@ class CoopPlayScene(PlayScene):
 
     def close(self) -> None:
         self.session.close()
-        zerotier.leave()  # not on a thread: the window may be closing
+        zerotier.leave()
 
     def _to_title(self) -> None:
-        self.close()
-        super()._to_title()
+        self.session.close()
+        self.next = loader.Leaving(self.back)
 
     def _quit(self) -> None:
         if self.quit_armed:
@@ -56,18 +60,23 @@ class CoopPlayScene(PlayScene):
     def _restart(self) -> None:
         self._to_title()  # a new run starts in a new lobby
 
+    @property
+    def waiting(self) -> bool:
+        return not (self.hosting or self.lost or self.world.over) and time.monotonic() - self.heard > STALL
+
     def handle(self, event: pygame.event.Event) -> None:
-        if not self.lost:
+        if self.lost:
+            if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (
+                    event.type == pygame.MOUSEBUTTONDOWN and LEAVE.collidepoint(event.pos)):
+                self._to_title()
+        elif not self.waiting:
             super().handle(event)
-        elif (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (
-                event.type == pygame.MOUSEBUTTONDOWN and LEAVE.collidepoint(event.pos)):
-            self._to_title()
 
     # -- the turns -------------------------------------------------------
 
     def _keys(self) -> dict:
         me = self.world.player
-        if self._playing and me.hp > 0:
+        if self._playing and me.hp > 0 and not self.waiting:
             wanted = self._controls()
             keys = {"move": [wanted.move.x, wanted.move.y], "aim": [wanted.aim.x, wanted.aim.y],
                     "fire": wanted.fire_pressed, "held": wanted.fire_held, "repair": bool(wanted.repair)}
@@ -79,45 +88,66 @@ class CoopPlayScene(PlayScene):
     def _sent(self) -> None:
         self.acts, self.fire_pressed = self.acts[16:], False
 
+    def _ticks(self, dt: float) -> int:
+        """How many turns this frame is worth. Half a turn of slack, or a frame a hair short of
+        1/60 s would play none and the next one two."""
+        self.clock = min(self.clock + dt, coop.TICK * 4)
+        ticks = 0
+        while self.clock >= coop.TICK / 2:
+            self.clock -= coop.TICK
+            ticks += 1
+        return ticks
+
     def update(self, dt: float) -> None:
         if not self.lost:
-            self.clock = min(self.clock + dt, coop.TICK * 4)
-            self._host_turns() if self.hosting else self._guest_turns()
+            ticks = self._ticks(dt)
+            self._host_turns(ticks) if self.hosting else self._guest_turns(ticks)
         self._after(dt)
 
-    def _host_turns(self) -> None:
-        while self.clock >= coop.TICK:
-            self.clock -= coop.TICK
+    def _host_turns(self, ticks: int) -> None:
+        for _ in range(ticks):
             check = self.world.checksum() if self.turns % coop.CHECK_EVERY == 0 else None
             coop.apply(self.world, self.session.turn(self._keys(), check))
             self.turns += 1
             self._sent()
 
-    def _guest_turns(self) -> None:
-        if self.clock >= coop.TICK:
-            self.clock %= coop.TICK
+    def _guest_turns(self, ticks: int) -> None:
+        if ticks:
             self.session.send(self._keys() | {"type": "input"})
             self._sent()
         messages, self.backlog = self.backlog + self.session.poll(), []
         for message in messages:
-            if message.get("type") != "turn" or self.lost:
+            if message.get("type") != "turn":
                 continue
             try:
                 inputs = [None if keys is None else coop.clean(keys) for keys in message["inputs"]]
                 if len(inputs) != len(self.world.players):
                     raise ValueError("wrong team size")
             except coop.BAD:
-                self.lost = "The host sent something this game does not understand"
+                self._lose("The host sent something this game does not understand")
                 return
-            if "check" in message and message["check"] != self.world.checksum():
-                self.lost = "Your game fell out of step with the host's"
+            self.queue.append((message.get("check"), inputs))
+            self.heard = time.monotonic()
+
+        if len(self.queue) > ticks + BUFFER:  # fallen behind: catch up over a few frames
+            ticks += min(3, len(self.queue) - ticks - BUFFER)
+        for _ in range(min(ticks, len(self.queue))):
+            check, inputs = self.queue.popleft()
+            if check is not None and check != self.world.checksum():
+                self._lose("Your game fell out of step with the host's")
                 return
             coop.apply(self.world, inputs)
-            self.heard = time.monotonic()
+
+        if self.queue:
+            return
         if self.session.error:
-            self.lost = self.session.error
+            self._lose(self.session.error)
         elif time.monotonic() - self.heard > coop.SILENCE:
-            self.lost = "Lost the connection to the host"
+            self._lose("Lost the connection to the host")
+
+    def _lose(self, why: str) -> None:
+        self.lost = why
+        self.session.close()
 
     # -- drawing ---------------------------------------------------------
 
@@ -140,6 +170,9 @@ class CoopPlayScene(PlayScene):
             plate(screen, pygame.Rect(MIDDLE - 330, 250, 660, 240), cut=18)
             draw_text(screen, self.lost, 30, (MIDDLE, 320), ALERT)
             button(screen, LEAVE, "Leave  (Esc)", "primary", pygame.mouse.get_pos())
+        elif self.waiting:
+            shade(screen, 150)
+            loader.draw_loader(screen, "Waiting for the host...")
 
     def _death(self, screen: pygame.Surface) -> None:
         overlays.draw_death(screen, self.mouse, self.world.wave, self.world.kills, config.THEMES[self.theme],

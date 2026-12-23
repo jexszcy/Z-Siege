@@ -11,6 +11,8 @@ from engine.scene_manager import Scene
 from systems import coop, zerotier
 from systems.characters import BY_NAME, ROSTER
 from systems.profile import Profile
+from systems.tasks import LIMIT, Task
+from ui import loader
 from ui.coop_scene import CoopPlayScene
 from ui.widgets import ALERT, AMBER, BONE, DIM, INK, button, draw_text, plate, wrap
 
@@ -21,38 +23,23 @@ BACK = pygame.Rect(MIDDLE - 200, 640, 400, 46)
 MAP_ROW = pygame.Rect(MIDDLE - 200, 462, 400, 40)
 SURVIVOR_ROW = pygame.Rect(MIDDLE - 200, 508, 400, 40)
 START = pygame.Rect(MIDDLE - 200, 566, 400, 56)
+GAVE_UP = "Gave up after a minute. Check your internet connection and try again."
 
 
-class Task:
-    """Something slow, off the game's thread."""
-
-    def __init__(self, job: Callable, then: Callable) -> None:
-        self.then, self.done, self.value, self.error = then, False, None, ""
-        threading.Thread(target=self._run, args=(job,), daemon=True).start()
-
-    def _run(self, job: Callable) -> None:
-        try:
-            self.value = job()
-        except OSError as error:
-            self.error = str(error)
-        self.done = True
-
-
-def open_room(character: str) -> tuple:
-    node = zerotier.join()
+def open_room(character: str, cancel: threading.Event) -> tuple:
+    node = zerotier.join(cancel=cancel)
     secret = coop.new_secret()
     deadline = time.monotonic() + 15  # the new address takes a moment to be usable
     while True:
         try:
             return coop.Host(zerotier.host_address(node), secret, character), coop.join_code(node, secret)
         except OSError:
-            if time.monotonic() > deadline:
+            if time.monotonic() > deadline or cancel.wait(0.5):
                 raise
-            time.sleep(0.5)
 
 
-def enter_room(node: str, secret: str, character: str) -> coop.Client:
-    zerotier.join()
+def enter_room(node: str, secret: str, character: str, cancel: threading.Event) -> coop.Client:
+    zerotier.join(cancel=cancel)
     return coop.Client(zerotier.host_address(node), secret, character)
 
 
@@ -66,45 +53,86 @@ class CoopScene(Scene):
         self.lobby: dict | None = None  # what the host last told us
         self.note = ""
         self.task: Task | None = None
+        self.then: Callable = lambda value: None
+        self.deadline: float | None = None  # when the wait on screen is given up
+        self.progress: float | None = None
+        self.joined = False  # on the ZeroTier network, so there is something to leave
         self.state = ""
-        self._do("Looking for ZeroTier...", zerotier.ready,
+        self._do("Looking for ZeroTier...", lambda cancel: zerotier.ready(),
                  lambda found: self._go("menu" if found else "setup"))
 
     @property
     def typing(self) -> bool:
         return self.state == "code"
 
+    @property
+    def busy(self) -> bool:
+        """Waiting on the network: a loader is shown and nothing can be pressed."""
+        return self.state == "working" or bool(self.state == "lobby" and self.client and not self.lobby)
+
     def _go(self, state: str, note: str = "") -> None:
         self.state, self.note = state, note
 
-    def _do(self, note: str, job: Callable, then: Callable) -> None:
+    def _do(self, note: str, job: Callable, then: Callable, discard: Callable = lambda value: None,
+            limit: float | None = LIMIT) -> None:
         self._go("working", note)
-        self.task = Task(job, then)
+        self.then, self.progress = then, None
+        self.task = Task(job, discard, limit)
+        self.deadline = self.task.deadline
 
-    def _leave(self) -> None:
-        self.close()
-        self.next = self.back()
-
-    def close(self) -> None:
+    def _drop(self) -> None:
         for session in (self.host, self.client):
             if session:
                 session.close()
-                zerotier.leave()
-        self.host = self.client = None
+        self.host = self.client = self.lobby = None
+
+    def _leave(self, then: Callable[[], Scene]) -> None:
+        self._drop()
+        self.next = loader.Leaving(then) if self.joined else then()
+
+    def _give_up(self) -> None:
+        if self.task:
+            self.task.stop()
+            self.task = None
+        self._drop()
+        if self.joined:
+            threading.Thread(target=zerotier.leave).start()  # nobody waits for this one
+        title = self.back()
+        title.notice = GAVE_UP
+        self.next = title
+
+    def close(self) -> None:
+        if self.task:
+            self.task.stop()
+        self._drop()
+        if self.joined:
+            zerotier.leave()
 
     # -- choices ---------------------------------------------------------
 
     def _install(self) -> None:
-        self._do("Setting up ZeroTier. Say Yes when Windows asks. This can take a few minutes.",
-                 zerotier.run_setup, lambda _: self._go("menu"))
+        if zerotier.installed():
+            self._set_up(None)
+            return
+
+        def progress(fraction: float) -> None:
+            self.progress = fraction
+
+        self._do("Downloading ZeroTier...", lambda cancel: zerotier.download(cancel, progress), self._set_up)
+
+    def _set_up(self, installer) -> None:
+        # no time limit: it is all on this PC, and stopping an installer halfway would break it
+        self._do("Installing ZeroTier. Say Yes when Windows asks.", lambda cancel: zerotier.run_setup(installer),
+                 lambda _: self._go("menu"), limit=None)
 
     def _create(self) -> None:
-        def opened(result: tuple) -> None:
-            self.host, self.code = result
+        def opened(room: tuple) -> None:
+            self.host, self.code = room
             self._go("lobby")
 
-        character = self.profile.chosen
-        self._do("Opening your room...", lambda: open_room(character), opened)
+        character, self.joined = self.profile.chosen, True
+        self._do("Opening your room...", lambda cancel: open_room(character, cancel), opened,
+                 discard=lambda room: room[0].close())
 
     def _join(self) -> None:
         parsed = coop.parse_code(self.code)
@@ -113,11 +141,14 @@ class CoopScene(Scene):
             return
 
         def connected(client: coop.Client) -> None:
+            deadline = self.deadline  # the minute covers hearing from the room too
             self.client = client
             self._go("lobby")
+            self.deadline = deadline
 
-        character = self.profile.chosen
-        self._do("Connecting...", lambda: enter_room(*parsed, character), connected)
+        character, self.joined = self.profile.chosen, True
+        self._do("Connecting...", lambda cancel: enter_room(*parsed, character, cancel), connected,
+                 discard=lambda client: client.close())
 
     def _survivor(self, step: int) -> None:
         owned = [c for c in ROSTER if c.key in self.profile.owned]
@@ -137,13 +168,14 @@ class CoopScene(Scene):
 
     def _start(self) -> None:
         if self.host:
+            loader.flash("Building the map...")
             host, self.host = self.host, None
             self.next = CoopPlayScene(self.back, host, host.start())
 
     # -- input -----------------------------------------------------------
 
     def handle(self, event: pygame.event.Event) -> None:
-        if self.state == "working":
+        if self.busy:
             return
         if event.type == pygame.KEYDOWN:
             self._key(event)
@@ -156,11 +188,15 @@ class CoopScene(Scene):
         key, state = event.key, self.state
         enter = key in (pygame.K_RETURN, pygame.K_KP_ENTER)
         if key == pygame.K_ESCAPE:
-            if state in ("code", "error"):
-                self.close()
+            if state == "code":
+                self._go("menu")
+            elif state == "error" and self.joined:
+                back = self.back
+                self._leave(lambda: CoopScene(back))
+            elif state == "error":
                 self._go("menu")
             else:
-                self._leave()
+                self._leave(self.back)
         elif state == "setup" and enter:
             self._install()
         elif state == "code":
@@ -183,7 +219,7 @@ class CoopScene(Scene):
 
     def _click(self, pos: tuple) -> None:
         if BACK.collidepoint(pos):
-            self._leave()
+            self._leave(self.back)
         elif self.state == "setup" and FIRST.collidepoint(pos):
             self._install()
         elif self.state == "menu" and FIRST.collidepoint(pos):
@@ -204,12 +240,15 @@ class CoopScene(Scene):
     # -- the lobby -------------------------------------------------------
 
     def update(self, dt: float) -> None:
+        if self.busy and self.deadline is not None and time.monotonic() > self.deadline:
+            self._give_up()
+            return
         if self.task and self.task.done:
             task, self.task = self.task, None
             if task.error:
                 self._go("error", task.error)
             else:
-                task.then(task.value)
+                self.then(task.value)
         if self.host:
             self.host.poll()
         elif self.client:
@@ -222,14 +261,16 @@ class CoopScene(Scene):
                 if message.get("type") == "lobby":
                     self.lobby = coop.room(message)
                 elif message.get("type") == "start":
+                    start = coop.room(message)
+                    loader.flash("Building the map...")
                     client, self.client = self.client, None
-                    self.next = CoopPlayScene(self.back, client, coop.room(message), messages[i + 1:])
+                    self.next = CoopPlayScene(self.back, client, start, messages[i + 1:])
                     return
             except coop.BAD:
                 self.client.error = "The host sent something this game does not understand"
         if self.client.error:
             error = self.client.error
-            self.close()
+            self._drop()
             self._go("error", error)
 
     # -- drawing ---------------------------------------------------------
@@ -239,16 +280,16 @@ class CoopScene(Scene):
         mouse = pygame.mouse.get_pos()
         screen.fill(INK)
         draw_text(screen, "CO-OP", 80, (MIDDLE, 80), BONE, face="title")
+        if self.busy:
+            loader.draw_loader(screen, self.note if self.state == "working" else "Looking for the room...",
+                               self.progress)
+            return
         getattr(self, f"_draw_{self.state}")(screen, mouse)
-        if self.state != "working":
-            button(screen, BACK, "Back to title", "plain", mouse)
+        button(screen, BACK, "Back to title", "plain", mouse)
 
     def _text(self, screen: pygame.Surface, message: str, y: int, color: tuple = BONE) -> None:
         for i, line in enumerate(wrap(message, 760, 30)):
             draw_text(screen, line, 30, (MIDDLE, y + i * 34), color)
-
-    def _draw_working(self, screen: pygame.Surface, mouse: tuple) -> None:
-        self._text(screen, self.note, 320)
 
     def _draw_error(self, screen: pygame.Surface, mouse: tuple) -> None:
         self._text(screen, self.note, 300, ALERT)
@@ -278,12 +319,9 @@ class CoopScene(Scene):
             theme, characters, you = self.host.theme, self.host.characters, 0
             draw_text(screen, "Room code  (C copies it)", 24, (MIDDLE, 150), DIM)
             draw_text(screen, self.code, 52, (MIDDLE, 196), AMBER, face="title")
-        elif self.lobby:
+        else:
             theme, characters, you = self.lobby["theme"], self.lobby["characters"], self.lobby["you"]
             draw_text(screen, "Waiting for the host to start", 30, (MIDDLE, 180), AMBER)
-        else:
-            self._text(screen, "Looking for the room...", 320)
-            return
         plate(screen, pygame.Rect(MIDDLE - 260, 244, 520, 200))
         for i in range(coop.MAX_PLAYERS):
             here = i < len(characters)

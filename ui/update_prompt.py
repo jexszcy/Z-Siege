@@ -7,6 +7,7 @@ import pygame
 import config
 import version
 from systems.updates import Updater, can_install
+from ui.loader import draw_loader
 from ui.widgets import ALERT, AMBER, BONE, DIM, button, draw_text, plate, shade, wrap
 
 MIDDLE = config.WIDTH // 2
@@ -47,7 +48,7 @@ def draw(screen: pygame.Surface, updater: Updater, mouse: tuple) -> None:
     for i, line in enumerate(lines[:6]):
         draw_text(screen, line, 21, (MIDDLE - 290, 310 + i * 24), BONE, "midleft")
     if updater.state in ("downloading", "restart"):
-        draw_text(screen, "Downloading. The game restarts by itself.", 28, (MIDDLE, 507), DIM)
+        draw_loader(screen, "Downloading. The game restarts by itself.", updater.progress, y=400)
         return
     if updater.state == "failed":
         draw_text(screen, "The download failed.", 24, (MIDDLE, 458), ALERT)

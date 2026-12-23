@@ -37,5 +37,5 @@ class Game:
             self.scenes.update(dt)
             self.scenes.scene.draw(self.screen)
             pygame.display.flip()
+        pygame.quit()  # the window goes at once; leaving a room can take a few seconds more
         self.scenes.scene.close()
-        pygame.quit()

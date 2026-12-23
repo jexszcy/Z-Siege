@@ -21,7 +21,10 @@ map, everyone picks a survivor they own, and the creator starts.
 - Networking is ZeroTier, set up by the game on first use (download from zerotier.com, signature
   check, silent install, firewall rule, one permission prompt). Rooms use an ad-hoc ZeroTier network,
   so there is no account and no server to run. Code = host's ZeroTier node ID + a six letter secret.
-- The host sends numbered turns holding everyone's keys; every machine runs the same simulation from
+- Every network wait shows a turning loader and takes no input. After 60 s it is stopped and the
+  player is back on the title screen. Installing ZeroTier is not cut off: it is local work, and
+  stopping an installer halfway would break it.
+- The host sends numbered turns, 60 a second, holding everyone's keys (a guest holds up to four back to even out the connection); every machine runs the same simulation from
   the same seed (`systems/coop.py`). Checksums end the game if a machine drifts.
 - Every kill and wave bonus pays every player. A fallen player gets up at the next wave; the run ends
   when all are down. Nothing pauses; menus and the shop leave you standing still.

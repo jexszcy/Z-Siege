@@ -8,12 +8,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import version
+from systems.tasks import LIMIT
 
 
 @dataclass(frozen=True)
@@ -73,39 +75,68 @@ def swap_command(new: Path, app: Path, pid: int) -> str:
 class Updater:
     offer: Update | None = None
     state = "asking"  # asking, downloading, restart, failed or dismissed
+    checking = False
+    progress = 0.0
+    notice = ""  # something the title screen should say
+    deadline = 0.0
 
     def check(self, repo: str = version.REPO) -> None:
         """In the background: a slow or missing network must not hold up the game."""
         if repo:
+            self.checking, self.deadline = True, time.monotonic() + LIMIT
             threading.Thread(target=self._check, args=(repo,), daemon=True).start()
 
     def _check(self, repo: str) -> None:
         try:
             with _open(f"https://api.github.com/repos/{repo}/releases/latest") as reply:
-                self.offer = newer(json.load(reply), repo)
+                found = newer(json.load(reply), repo)
+            if self.checking:  # not given up on
+                self.offer = found
         except (OSError, ValueError):  # offline, no release yet, rate limited
             pass
+        self.checking = False
+
+    @property
+    def busy(self) -> bool:
+        return self.checking or self.state == "downloading"
+
+    def watch(self) -> None:
+        """Stop whatever has been running for too long."""
+        if not self.busy or time.monotonic() < self.deadline:
+            return
+        if self.state == "downloading":
+            self.state = "dismissed"  # the download thread sees this and stops
+            self.notice = "The update took more than a minute, so it was stopped. Try again later."
+        self.checking = False
 
     @property
     def pending(self) -> bool:
         return self.offer is not None and self.state != "dismissed"
 
     def install(self) -> None:
-        self.state = "downloading"
+        self.state, self.progress, self.deadline = "downloading", 0.0, time.monotonic() + LIMIT
         threading.Thread(target=self._install, daemon=True).start()
 
     def _install(self) -> None:
         try:
             archive = Path(tempfile.mkdtemp(prefix="guntroller-update-")) / "update.zip"
             with _open(self.offer.download) as reply, archive.open("wb") as out:
-                shutil.copyfileobj(reply, out)
+                total = int(reply.headers.get("Content-Length") or 0)
+                while chunk := reply.read(65_536):
+                    if self.state != "downloading":
+                        return
+                    out.write(chunk)
+                    self.progress = out.tell() / total if total else 0.0
             command = swap_command(stage(archive), Path(sys.executable).parent, os.getpid())
+            if self.state != "downloading":
+                return
             subprocess.Popen(["powershell", "-NoProfile", "-Command", command],
                              creationflags=subprocess.CREATE_NO_WINDOW)
             self.state = "restart"
         except (OSError, ValueError, zipfile.BadZipFile) as error:
             print(f"update failed: {error}")
-            self.state = "failed"
+            if self.state == "downloading":
+                self.state = "failed"
 
 
 current = Updater()

@@ -1,6 +1,7 @@
 import random
 import subprocess
 import sys
+import threading
 import time
 """Run: python test_game.py"""
 
@@ -30,6 +31,8 @@ from ui.game_scene import PlayScene
 from ui.main_menu import TitleScene
 from ui.coop_menu import CoopScene
 from ui.coop_scene import CoopPlayScene
+from ui.loader import Leaving
+from systems.tasks import Task
 from ui.minimap import RECT, ZOMBIES, MiniMap
 from ui import overlays
 from ui.ambient import Ambient
@@ -1200,14 +1203,14 @@ def test_coop_over_sockets() -> None:
     theirs = CoopPlayScene(TitleScene, guest, coop.room(got[0]), got[1:])
     assert ours.world.local == 0 and theirs.world.local == 1
     theirs.act("skip_break")
+    real_leave, zerotier.leave = zerotier.leave, lambda: None  # never touch this PC's ZeroTier
     for frame in range(240):
         theirs.fire_pressed = frame % 20 == 0
         ours.update(coop.TICK)
         theirs.update(coop.TICK)
         time.sleep(0.002)
-    until(lambda: theirs.turns == 0 and not theirs.session.poll(), lambda: None)
+    until(lambda: theirs.world.checksum() == ours.world.checksum(), lambda: theirs.update(coop.TICK))
     assert ours.world.wave == 1, "the guest's key press reached the host"
-    theirs.update(0.0)
     assert not theirs.lost, theirs.lost
     assert theirs.world.checksum() == ours.world.checksum(), "both see the same fight"
     for scene in (ours, theirs):
@@ -1226,16 +1229,17 @@ def test_coop_over_sockets() -> None:
     assert theirs.next and theirs.session.closed, "leaving from the death screen closes the link"
     until(lambda: ours.world.players[1].gone, lambda: ours.update(coop.TICK))
     ours.session.close()
+    zerotier.leave = real_leave
 
 
 def test_coop_menu() -> None:
     screen = pygame.display.get_surface()
-    saved = zerotier.ready
-    zerotier.ready = lambda: False
+    saved = zerotier.ready, zerotier.leave
+    zerotier.ready, zerotier.leave = lambda: False, lambda: None
     try:
         menu = CoopScene(TitleScene)
         until(lambda: menu.state == "setup", lambda: menu.update(DT))
-        for state in ("working", "setup", "menu", "code", "lobby", "error"):
+        for state in ("working", "setup", "menu", "code", "error"):
             menu.state = state
             menu.draw(screen)
         menu.host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=0)
@@ -1247,7 +1251,7 @@ def test_coop_menu() -> None:
         assert isinstance(menu.next, CoopPlayScene)
         menu.next.session.close()
     finally:
-        zerotier.ready = saved
+        zerotier.ready, zerotier.leave = saved
 
 
 def test_zerotier_addresses_and_setup() -> None:
@@ -1258,7 +1262,7 @@ def test_zerotier_addresses_and_setup() -> None:
     assert "O''Brien" in script and "-Program 'C:" in script and "Get-AuthenticodeSignature" in script
     calls = []
     saved = zerotier.api
-    zerotier.api = lambda method, path: calls.append((method, path)) or {
+    zerotier.api = lambda method, path, patience=5: calls.append((method, path)) or {
         "address": "89e92ceee5", "assignedAddresses": ["x/40"]}
     try:
         assert zerotier.ready() and zerotier.join() == "89e92ceee5"
@@ -1288,7 +1292,7 @@ def test_zerotier_errors() -> None:
             assert isinstance(error, TimeoutError), error
         answers = iter([TimeoutError(), {}, {"assignedAddresses": ["x"]}, {"address": "89e92ceee5"}])
 
-        def slow(method, path):
+        def slow(method, path, patience=5):
             answer = next(answers)
             if isinstance(answer, OSError):
                 raise answer
@@ -1298,6 +1302,76 @@ def test_zerotier_errors() -> None:
         assert zerotier.join() == "89e92ceee5"
     finally:
         zerotier.user_token, zerotier._service_folder, zerotier._direct.open, zerotier.api = saved
+
+
+def test_network_waits() -> None:
+    """A loader, nothing clickable, and after the limit the player gets the game back."""
+    screen = pygame.display.get_surface()
+    stopped, dropped = threading.Event(), []
+    task = Task(lambda cancel: cancel.wait(5) and stopped.set(), limit=0.05)
+    until(lambda: task.overdue, lambda: None)
+    task.stop()
+    until(lambda: task.done and stopped.is_set(), lambda: None)
+    late = threading.Event()
+    task = Task(lambda cancel: late.wait(5) and "room", discard=dropped.append)
+    task.stop()
+    late.set()
+    until(lambda: task.done, lambda: None)
+    assert dropped == ["room"] and task.value is None, "a room that opens too late is closed again"
+
+    saved = zerotier.ready, zerotier.join, zerotier.leave
+    left = threading.Event()
+    zerotier.ready = lambda: True
+
+    def never_joins(cancel=None, **_):
+        cancel.wait(5)
+        raise OSError("Stopped")
+
+    zerotier.join = never_joins
+    zerotier.leave = left.set
+    try:
+        menu = CoopScene(TitleScene)
+        until(lambda: menu.state == "menu", lambda: menu.update(DT))
+        menu._create()
+        assert menu.busy
+        menu.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        menu.draw(screen)
+        assert menu.next is None, "nothing works while it loads"
+        menu.deadline = 0.0
+        menu.update(DT)
+        assert isinstance(menu.next, TitleScene) and "minute" in menu.next.notice
+        menu.next.draw(screen)
+        until(left.is_set, lambda: None)
+
+        left.clear()
+        leaving = Leaving(TitleScene)
+        leaving.draw(screen)
+        until(lambda: leaving.next, lambda: leaving.update(DT))
+        assert left.is_set() and isinstance(leaving.next, TitleScene)
+    finally:
+        zerotier.ready, zerotier.join, zerotier.leave = saved
+
+
+def test_update_gives_up() -> None:
+    screen = pygame.display.get_surface()
+    saved, updates.current = updates.current, updates.Updater()
+    updater = updates.current
+    try:
+        updater.checking, updater.deadline = True, time.monotonic() + 60
+        title = TitleScene()
+        title.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c))
+        title.draw(screen)
+        assert title.next is None, "nothing works while it loads"
+        updater.deadline = 0.0
+        title.update(DT)
+        assert not updater.busy
+        updater.offer = updates.newer(release("v9.9.9"), "o/g")
+        updater.state, updater.deadline = "downloading", 0.0
+        title.update(DT)
+        assert not updater.pending and "minute" in updater.notice
+        title.draw(screen)
+    finally:
+        updates.current = saved
 
 
 def main() -> None:
