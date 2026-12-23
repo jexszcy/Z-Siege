@@ -12,7 +12,7 @@ from engine.scene_manager import Scene
 from maps.generator import GameMap
 from systems import coop, zerotier
 from systems.world import World, heading
-from ui import loader, overlays
+from ui import cinematics, loader, overlays
 from ui.camera import Camera
 from ui.game_scene import PlayScene
 from ui.widgets import ALERT, AMBER, BONE, button, draw_bar, draw_text, plate, shade
@@ -32,6 +32,7 @@ class CoopPlayScene(PlayScene):
         world.local = start["you"]
         world.player = world.players[world.local]
         super().__init__(back, theme, world)
+        world.hold = config.BRIEFING  # nobody can pause, so everyone gets the same moment to read
         self.session = session
         self.hosting = isinstance(session, coop.Host)
         self.names = start["names"]
@@ -51,6 +52,7 @@ class CoopPlayScene(PlayScene):
         zerotier.leave()
 
     def _to_title(self) -> None:
+        self._abandon()
         self.session.close()
         self.next = loader.Leaving(self.back)
 
@@ -71,7 +73,7 @@ class CoopPlayScene(PlayScene):
             if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE) or (
                     event.type == pygame.MOUSEBUTTONDOWN and LEAVE.collidepoint(event.pos)):
                 self._to_title()
-        elif not self.waiting:
+        elif not (self.waiting or self.world.hold > 0):
             super().handle(event)
 
     # -- the turns -------------------------------------------------------
@@ -157,7 +159,7 @@ class CoopPlayScene(PlayScene):
         super().draw(screen)
         world = self.world
         camera = Camera(self._eye().pos, view=self.view)
-        if not (self.shop_open or world.over):
+        if not (self.shop_open or world.over or world.hold > 0):
             for number, mate in enumerate(world.players):
                 if mate is world.player or mate.hp <= 0:
                     continue
@@ -178,8 +180,8 @@ class CoopPlayScene(PlayScene):
             loader.draw_loader(screen, "Waiting for the host...")
 
     def _death(self, screen: pygame.Surface) -> None:
-        overlays.draw_death(screen, self.mouse, self.world, config.THEMES[self.theme], self.profile.tags,
-                            again="Leave the room  (Enter)")
+        cinematics.draw_result(screen, self.mouse, self.world, config.THEMES[self.theme], self.profile.tags,
+                               self.best, again="Leave the room  (Enter)")
 
     def _pause_screen(self, screen: pygame.Surface) -> None:
         overlays.draw_pause(screen, self.mouse, self.quit_armed, title="MENU (no pause)")

@@ -23,7 +23,7 @@ from engine.animation import frame_index
 from entities.zombie import KINDS
 from maps.generator import GameMap
 from systems.pathfinding import flow_field
-from systems import bosses, characters, coop, throwables, updates, waves, zerotier
+from systems import bosses, characters, coop, scores, throwables, updates, waves, zerotier
 from systems.profile import Profile, clean_name
 from systems.weapons import WEAPONS, Gun
 from systems.world import Controls, World
@@ -32,6 +32,7 @@ from ui.main_menu import TitleScene
 from ui.coop_menu import CoopScene
 from ui.coop_scene import CoopPlayScene
 from ui.loader import Leaving
+from ui.scores_view import ScoresScene
 from systems.tasks import Task
 from ui.minimap import ZOMBIES, MiniMap
 from ui import overlays
@@ -711,6 +712,9 @@ def test_scene_input() -> None:
     assert isinstance(scene, PlayScene) and scene.world.map.theme == "hospital"
     gun = scene.world.player.gun
 
+    send(scene, pygame.KEYDOWN, key=pygame.K_RETURN, mod=0)  # read what to do, then start
+    assert not scene.briefing
+
     send(scene, pygame.MOUSEBUTTONDOWN, button=1, pos=(900, 360))
     send(scene, pygame.MOUSEBUTTONUP, button=1, pos=(900, 360))
     assert gun.rounds == 14, "left click fires"
@@ -1333,6 +1337,113 @@ def test_quest_screens() -> None:
     TitleScene.mode = 0
 
 
+def test_briefing_holds_the_start() -> None:
+    screen = pygame.display.get_surface()
+    for level in (None, 1):
+        for theme in config.THEMES:
+            scene = PlayScene(TitleScene, theme, level=level, briefing=True)
+            scene.draw(screen)
+            scene.update(DT)
+            assert scene.world.time == 0, "nothing moves while you read"
+            scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+            scene.update(DT)
+            assert scene.world.time > 0
+
+
+def test_boss_introduction() -> None:
+    world = new_world()
+    boss = world.spawn_boss(bosses.BOSSES[0], world.player.pos + Vector2(3000, 0))
+    world.update(DT, Controls())
+    assert not world.slow_left, "not before it is on screen"
+    boss.pos.update(world.player.pos + Vector2(200, 0))
+    world.update(DT, Controls())
+    assert world.slow_left == config.BOSS_INTRO and world.banner == [bosses.BOSSES[0]]
+    scene = PlayScene(TitleScene, "forest", world)
+    scene.draw(pygame.display.get_surface())
+    before = world.time
+    run(world, config.BOSS_INTRO + 0.1)
+    assert world.time - before > config.BOSS_INTRO and world.slow_left <= 0
+    run(world, 0.1)
+    assert world.slow_left <= 0, "each boss is introduced once"
+
+
+def test_quest_outro() -> None:
+    screen = pygame.display.get_surface()
+    scene = PlayScene(TitleScene, "highway", level=0)
+    world = scene.world
+    for i in range(5):
+        world.spawn("walker", world.player.pos + Vector2(150 + i * 40, 0))
+    world.earned, world.quest.done = 120, world.quest.need
+    scene.update(DT)
+    assert world.won and scene.recorded
+    for _ in range(int(1 / DT)):
+        scene.update(DT)
+    assert 0 < len(world.zombies) < 5, "they burst one after another"
+    scene.draw(screen)
+    scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    assert scene.next is None, "not before the figures are shown"
+    for _ in range(int(config.OUTRO_DONE / DT)):
+        scene.update(DT)
+    scene.draw(screen)
+    assert not world.zombies
+    scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert isinstance(scene.next, TitleScene)
+
+
+def test_scores() -> None:
+    scores.file().unlink(missing_ok=True)
+    run_ = {"name": "Mika", "theme": "forest", "mode": 0, "won": False, "wave": 7, "kills": 90, "seconds": 300.0,
+            "tags": 50, "money": 900, "players": 1}
+    assert scores.record(**run_)
+    assert not scores.record(**run_ | {"wave": 3})
+    assert scores.record(**run_ | {"wave": 12, "name": "Ren"})
+    assert [r["wave"] for r in scores.best(0)] == [12, 7, 3]
+    assert scores.record(**run_ | {"mode": 2, "won": True, "seconds": 500.0})
+    assert scores.record(**run_ | {"mode": 2, "won": True, "seconds": 400.0}), "a quest is about speed"
+    assert not scores.record(**run_ | {"mode": 2, "won": False, "seconds": 10.0})
+    assert [r["seconds"] for r in scores.best(2)] == [400.0, 500.0, 10.0]
+    page = ScoresScene(TitleScene)
+    page.draw(pygame.display.get_surface())
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_n, mod=0))
+    page.draft = ""
+    page.handle(pygame.event.Event(pygame.TEXTINPUT, text="Ash"))
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+    assert Profile.load().name == "Ash"
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert isinstance(page.next, TitleScene)
+    scores.file().write_bytes(b"not a database")
+    assert scores.best(0) == [] and not scores.record(**run_), "a damaged file is not a crash"
+    scores.file().unlink()
+
+
+def test_coop_quest_over_sockets() -> None:
+    """The host's mode reaches the guest, and both play the same quest on the same map."""
+    real_leave, zerotier.leave = zerotier.leave, lambda: None
+    host = coop.Host("127.0.0.1", "K7QF2M", "survivor", port=47655)
+    try:
+        guest = coop.Client("127.0.0.1", "K7QF2M", "survivor", port=47655)
+        until(lambda: len(host.characters) == 2, host.poll)
+        host.theme, host.mode = "highway", 3
+        start = host.start()
+        got: list = []
+        until(lambda: any(m["type"] == "start" for m in got), lambda: got.extend(guest.poll()))
+        at = next(i for i, m in enumerate(got) if m["type"] == "start")
+        ours = CoopPlayScene(TitleScene, host, start)
+        theirs = CoopPlayScene(TitleScene, guest, coop.room(got[at]), got[at + 1:])
+        assert theirs.world.quest.need == 50 and ours.world.map.walls == theirs.world.map.walls
+        ours.world.hold = theirs.world.hold = 0.0
+        for _ in range(120):
+            ours.update(coop.TICK)
+            theirs.update(coop.TICK)
+        until(lambda: theirs.world.checksum() == ours.world.checksum(), lambda: theirs.update(coop.TICK))
+        assert not theirs.lost and ours.turns >= 120
+        theirs.draw(pygame.display.get_surface())
+        ours.session.close()
+    finally:
+        host.close()
+        zerotier.leave = real_leave
+
+
 def test_coop_rejects_nonsense() -> None:
     good = coop.clean(coop.idle() | {"acts": [["buy_item", "medkit"], ["throw", [1, 2]]]})
     assert good["acts"] == [["buy_item", "medkit"], ["throw", [1, 2]]]
@@ -1391,6 +1502,8 @@ def test_coop_over_sockets() -> None:
     ours = CoopPlayScene(TitleScene, host, start)
     theirs = CoopPlayScene(TitleScene, guest, coop.room(got[at]), got[at + 1:])
     assert theirs.names == ["Player", "Rin 3"]
+    assert ours.world.hold == theirs.world.hold == config.BRIEFING, "both read what to do first"
+    ours.world.hold = theirs.world.hold = 0.0
     assert ours.world.local == 0 and theirs.world.local == 1
     theirs.act("skip_break")
     real_leave, zerotier.leave = zerotier.leave, lambda: None  # never touch this PC's ZeroTier

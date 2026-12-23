@@ -1,3 +1,4 @@
+import math
 import random
 from collections.abc import Callable
 
@@ -8,10 +9,10 @@ import config
 from engine import asset_manager as assets, audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
-from systems import bosses
+from systems import bosses, scores
 from systems.profile import Profile
 from systems.world import Controls, World
-from ui import loader, overlays
+from ui import cinematics, loader, overlays
 from ui.camera import Camera, canvas_size
 from ui.hud import draw_alarms, draw_crosshair, draw_hud, draw_objective
 from ui.minimap import MiniMap
@@ -26,7 +27,7 @@ SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, 
 
 class PlayScene(Scene):
     def __init__(self, back: Callable[[], Scene], theme: str, world: World | None = None,
-                 level: int | None = None) -> None:
+                 level: int | None = None, briefing: bool = False) -> None:
         self.back, self.theme, self.level = back, theme, level
         self.profile = Profile.load()
         self.world = world or World(GameMap(theme, level=level), character=self.profile.chosen)
@@ -45,6 +46,8 @@ class PlayScene(Scene):
         self.shop = ShopView(self.world, self.act)
         self.quit_armed = False
         self.paused = False
+        self.briefing = briefing  # reading what to do; nothing moves until it is dismissed
+        self.recorded = self.best = False  # this run is in the scores, and tops them
         self.shake = 0.0
         self.view = self.world.player.view  # eases toward what the scope and gun allow
         self.canvas = pygame.Surface(canvas_size(config.VIEW_MAX)).convert()
@@ -53,7 +56,9 @@ class PlayScene(Scene):
         self.world.map.draw(first, (round(corner.x), round(corner.y)))
 
     def handle(self, event: pygame.event.Event) -> None:
-        if event.type == pygame.MOUSEMOTION:
+        if self.briefing:
+            self._dismiss(event)
+        elif event.type == pygame.MOUSEMOTION:
             self.mouse.update(event.pos)
         elif event.type == pygame.KEYDOWN:
             self._key(event.key)
@@ -66,9 +71,18 @@ class PlayScene(Scene):
         elif event.type == pygame.WINDOWFOCUSLOST and self._playing:
             self.paused, self.fire_held = True, False
 
+    def _dismiss(self, event: pygame.event.Event) -> None:
+        if event.type == pygame.MOUSEMOTION:
+            self.mouse.update(event.pos)
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self._to_title()
+        elif (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)) \
+                or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+            self.briefing = False
+
     @property
     def _playing(self) -> bool:
-        return not (self.paused or self.shop_open or self.world.over)
+        return not (self.briefing or self.paused or self.shop_open or self.world.over or self.world.hold > 0)
 
     def act(self, name: str, *args) -> None:
         self.world.act(self.world.local, name, *args)
@@ -84,11 +98,27 @@ class PlayScene(Scene):
     def _quit(self) -> None:
         """Two presses, so a run is never lost by accident."""
         if self.quit_armed:
-            self.next = self.back()
+            self._to_title()
         self.quit_armed = True
 
     def _to_title(self) -> None:
+        self._abandon()
         self.next = self.back()
+
+    def _abandon(self) -> None:
+        """Survival is scored by how far it got, even when left early. An unfinished quest is not."""
+        if not self.world.quest and self.world.wave:
+            self._record()
+
+    def _record(self) -> None:
+        if self.recorded:
+            return
+        self.recorded = True
+        world = self.world
+        self.best = scores.record(
+            name=self.profile.name, theme=self.theme, mode=world.quest.level + 1 if world.quest else 0,
+            won=world.won, wave=world.wave, kills=world.kills, seconds=world.time, tags=world.tags,
+            money=world.earned, players=len(world.players))
 
     def _restart(self) -> None:
         loader.flash("Building the map...")
@@ -96,6 +126,8 @@ class PlayScene(Scene):
 
     def _key(self, key: int) -> None:
         if self.world.over:
+            if not cinematics.settled(self.world):
+                return
             if key == pygame.K_RETURN:
                 self._restart()
             elif key == pygame.K_ESCAPE:
@@ -133,9 +165,11 @@ class PlayScene(Scene):
         self.mouse.update(event.pos)
         left = event.button == 1
         if self.world.over:
-            if left and overlays.AGAIN.collidepoint(event.pos):
+            if not (left and cinematics.settled(self.world)):
+                return
+            if cinematics.AGAIN.collidepoint(event.pos):
                 self._restart()
-            elif left and overlays.TITLE.collidepoint(event.pos):
+            elif cinematics.TITLE.collidepoint(event.pos):
                 self._to_title()
         elif self.shop_open:
             if left:
@@ -161,15 +195,17 @@ class PlayScene(Scene):
         )
 
     def update(self, dt: float) -> None:
-        if self._playing:
+        if self._playing or (self.world.won and not self.paused):  # a won quest plays itself out
             self.world.update(dt, self._controls())
         self.fire_pressed = False
         self._after(dt)
 
     def _after(self, dt: float) -> None:
         """What follows the simulation: saving, the camera, the noise."""
-        if self._playing:
+        if not self.paused:
             self.shake *= max(0.0, 1 - 12 * dt)
+        if self.world.over:
+            self._record()
         if not (self.world.in_wave or self.world.quest) and (boss := bosses.for_wave(self.world.wave + 1)):
             # its sheet is big: read it during the break, not as it walks on
             assets.sheet(*zombie_art(self.theme, boss.kind.name))
@@ -198,14 +234,20 @@ class PlayScene(Scene):
             shrink(canvas, screen.get_size(), screen)
         if self.world.player.since_hurt < 0.3:
             shade(screen, int(90 * (1 - self.world.player.since_hurt / 0.3)), (160, 0, 0))
-        if not self.shop_open:  # the shop has its own header; the HUD would show through it
+        if self.world.slow_left > 0 and self.world.banner and not self.world.over:
+            cinematics.draw_boss_banner(screen, self.world.banner, self.world.slow_left)
+        if not (self.shop_open or self.world.won):  # the shop has its own header; the HUD would show through it
             draw_prompt(screen, self.world, camera)
             draw_alarms(screen, self.world, camera)
             draw_objective(screen, self.world, camera)
             draw_hud(screen, self.world)
             self.minimap.draw(screen, self.world)
 
-        if self.world.over:
+        if self.briefing:
+            cinematics.draw_briefing(screen, self.world, "Press Enter or click to start")
+        elif self.world.hold > 0:
+            cinematics.draw_briefing(screen, self.world, f"Starting in {math.ceil(self.world.hold)}...")
+        elif self.world.over:
             self._death(screen)
         elif self.shop_open:
             self.shop.draw(screen, self.mouse, pygame.time.get_ticks())
@@ -215,7 +257,7 @@ class PlayScene(Scene):
             draw_crosshair(screen, self.world, self.mouse, camera)
 
     def _death(self, screen: pygame.Surface) -> None:
-        overlays.draw_death(screen, self.mouse, self.world, config.THEMES[self.theme], self.profile.tags)
+        cinematics.draw_result(screen, self.mouse, self.world, config.THEMES[self.theme], self.profile.tags, self.best)
 
     def _pause_screen(self, screen: pygame.Surface) -> None:
         overlays.draw_pause(screen, self.mouse, self.quit_armed)

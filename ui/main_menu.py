@@ -14,6 +14,7 @@ from systems.profile import Profile
 from ui.coop_menu import CoopScene
 from ui.game_scene import PlayScene
 from ui.roster import RosterScene
+from ui.scores_view import ScoresScene
 from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, button, draw_text, plate, shade
 from ui.world_view import zombie_art
 from utils.resource_paths import resource
@@ -24,6 +25,7 @@ HELP = (
 )
 SURVIVORS = pygame.Rect(config.WIDTH - 296, 22, 276, 44)
 COOP = pygame.Rect(20, 22, 200, 44)
+SCORES = pygame.Rect(20, 74, 200, 38)
 CARD = (228, 128)
 MODE = pygame.Rect(config.WIDTH // 2 - 160, 386, 320, 34)
 # a little life on each location card: (effect, x, y as a share of the card, phase)
@@ -72,7 +74,10 @@ class TitleScene(Scene):
         loader.flash("Building the map...")
         mode = TitleScene.mode
         self.next = PlayScene(back=TitleScene, theme=self.themes[TitleScene.selected],
-                              level=mode - 1 if mode else None)
+                              level=mode - 1 if mode else None, briefing=True)
+
+    def _scores(self) -> None:
+        self.next = ScoresScene(TitleScene, TitleScene.mode)
 
     def _cycle(self, step: int) -> None:
         TitleScene.mode = (TitleScene.mode + step) % len(MODES)
@@ -93,6 +98,8 @@ class TitleScene(Scene):
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_RETURN:
                 self._play()
+            elif event.key == pygame.K_h:
+                self._scores()
             elif event.key == pygame.K_o:
                 self._coop()
             elif event.key == pygame.K_c:
@@ -110,6 +117,8 @@ class TitleScene(Scene):
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if MODE.collidepoint(event.pos):
                 self._cycle(1)
+            if SCORES.collidepoint(event.pos):
+                self._scores()
             if COOP.collidepoint(event.pos):
                 self._coop()
             if SURVIVORS.collidepoint(event.pos):
@@ -134,6 +143,7 @@ class TitleScene(Scene):
         draw_text(screen, "Choose where to survive: click a place, or arrows and Enter", 28, (middle, 176), DIM)
         mouse = pygame.mouse.get_pos()
         button(screen, COOP, "Co-op  (O)", "plain", mouse)
+        button(screen, SCORES, "Best scores  (H)", "plain", mouse)
         button(screen, SURVIVORS, f"{BY_NAME[self.profile.chosen].name}  (C)", "plain", mouse)
         draw_text(screen, f"{self.profile.tags} dog tags", 22, (SURVIVORS.centerx, SURVIVORS.bottom + 18), AMBER)
         for i, (theme, thumb) in enumerate(zip(self.themes, self.thumbs)):

@@ -3,6 +3,22 @@
 Top-down 2D zombie survival for Windows. Plays offline alone or online with friends, CPU only. Replaces the earlier tower defense
 spec (see git history), which was not the intended game.
 
+## Before, during and after a run
+
+- **Briefing.** A run opens on what it is for: the job, what to collect and how. Alone, Enter or a
+  click starts it; in co-op the world waits 8 s.
+- **Boss introduction.** The first time a boss is on a screen, the game drops to a fifth of its
+  speed for 5 s under a banner with its picture, name and tricks.
+- **Quest complete.** The remaining zombies burst one by one in slow motion, then time, kills, money
+  and dog tags count up.
+- **Best scores.** Kept in `scores.db` (SQLite) beside the save, never sent anywhere. Survival ranks
+  by wave, quests by time.
+
+## Co-op lobby
+
+Everyone sets a name, previews their survivor (only ones they own) and sees the chosen map and mode.
+Start needs every guest to be ready, then counts down from three.
+
 ## Quest mode
 
 Chosen next to the place (title screen or co-op lobby), with a difficulty: peaceful, contagious or

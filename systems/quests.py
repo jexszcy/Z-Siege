@@ -454,6 +454,7 @@ class Bosses(Quest):
         world.tags += waves.tags(world.wave)
         world.bolts.clear()
         world.pools.clear()
+        world.earned += waves.clear_bonus(world.wave) * 4
         for player in world.players:
             player.money += waves.clear_bonus(world.wave) * 4
             if not player.gone and player.hp <= 0:

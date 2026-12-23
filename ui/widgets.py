@@ -97,7 +97,8 @@ def draw_stars(screen: pygame.Surface, left: float, middle: float, filled: int, 
         pygame.draw.polygon(screen, AMBER if i < filled else (86, 78, 60), points)
 
 
-def wrap(message: str, width: int, size: int) -> list[str]:
+@lru_cache(maxsize=256)  # screens ask every frame, and measuring text is slow
+def wrap(message: str, width: int, size: int) -> tuple[str, ...]:
     lines, line = [], ""
     for word in message.split():
         candidate = f"{line} {word}".strip()
@@ -106,4 +107,4 @@ def wrap(message: str, width: int, size: int) -> list[str]:
             line = word
         else:
             line = candidate
-    return [*lines, line]
+    return (*lines, line)

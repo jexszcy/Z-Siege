@@ -90,6 +90,13 @@ class World:
         self._field_goal: tuple = ()
         self._search = None  # flow field being built, a slice per frame
         self.won = False
+        self.time = 0.0  # seconds of play
+        self.earned = 0  # money each player was paid this run
+        self.hold = 0.0  # seconds nothing moves yet, while the team reads what to do
+        self.slow_left = 0.0  # seconds of slow motion left
+        self.banner: list[bosses.Boss] = []  # the bosses being introduced
+        self.outro = 0.0  # seconds since the quest was won
+        self._pop_timer = 0.6
         self.quest = quests.create(self) if game_map.level is not None else None
 
     @property
@@ -284,8 +291,18 @@ class World:
 
     def update(self, dt: float, *controls: Controls) -> None:
         """One Controls per player, in the order of self.players."""
+        if self.hold > 0:
+            self.hold -= dt
+            return
+        if self.won:
+            self._outro(dt)
+            return
         if self.over:
             return
+        self.time += dt
+        if self.slow_left > 0:
+            self.slow_left -= dt
+            dt *= config.SLOWMO
         viewer = self.player
         if self.quest:
             self.quest.update(self, dt)
@@ -300,6 +317,7 @@ class World:
         self._update_zombies(dt)
         self._update_bolts(dt)
         self._update_pickups(dt)
+        self._introduce()
         self.zombies += self.born
         self.born.clear()
         for casing in self.casings:
@@ -311,6 +329,39 @@ class World:
         self.casings = [c for c in self.casings if c.life > 0][-150:]
         self.effects = [e for e in self.effects if e.age < e.life]
         self.player = viewer
+
+    def _introduce(self) -> None:
+        """The first time a boss walks onto a screen, everything slows while it is named."""
+        for zombie in self.zombies:
+            if zombie.boss and not zombie.introduced and self.seen(zombie.pos):
+                zombie.introduced = True
+                if self.slow_left <= 0:
+                    self.banner = []
+                self.banner.append(zombie.boss)
+                self.slow_left = config.BOSS_INTRO
+                self.events.append("roar")
+
+    def _outro(self, dt: float) -> None:
+        """The quest is won: what is left of the dead bursts, one after another, in slow motion."""
+        self.outro += dt
+        slow = dt * config.SLOWMO
+        for effect in self.effects:
+            effect.age += slow
+        for casing in self.casings:
+            casing.update(slow)
+        self.effects = [e for e in self.effects if e.age < e.life]
+        for zombie in self.zombies:
+            zombie.anim += slow
+        self.bolts.clear()
+        self._pop_timer -= dt
+        if self.zombies and self._pop_timer <= 0:
+            here = self.players[0].pos  # the same on every machine
+            zombie = min(self.zombies, key=lambda z: z.pos.distance_squared_to(here))
+            self.zombies.remove(zombie)
+            self.effects.append(Effect("blast", zombie.pos, 0.35))
+            self.effects.append(Effect("corpse", zombie.pos, 8.0, zombie.angle, zombie.kind.name))
+            self.events.append("explode")
+            self._pop_timer = max(0.05, min(0.25, 2.0 / (len(self.zombies) + 1)))
 
     def _update_waves(self, dt: float) -> None:
         if not self.in_wave:
@@ -340,6 +391,7 @@ class World:
                 return
             self.tags += waves.tags(self.wave)
             self.pools.clear()
+            self.earned += waves.clear_bonus(self.wave)
             for player in self.players:
                 player.money += waves.clear_bonus(self.wave)
                 if not player.gone and player.hp <= 0:
@@ -583,6 +635,7 @@ class World:
             return
         zombie.dead = True
         self.kills += 1
+        self.earned += zombie.reward
         for player in self.players:  # a team does not squabble over who got the last shot
             player.money += zombie.reward
         self.effects.append(Effect("corpse", zombie.pos, 8.0, zombie.angle, zombie.kind.name))

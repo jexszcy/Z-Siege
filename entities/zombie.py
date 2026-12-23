@@ -89,6 +89,7 @@ class Zombie:
         self.charge_hit = False
         self.girth = min(kind.radius, 23)  # what walls see: a huge boss must still fit through an opening
         self.boss = None  # systems.bosses.Boss
+        self.introduced = False  # its banner has been shown
         self.raged = False
         self.haste = 1.0  # > 1 once a boss is enraged
         self.timers: dict[str, float] = {}  # seconds until each boss trick is ready
