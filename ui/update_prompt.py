@@ -6,6 +6,7 @@ import pygame
 
 import config
 import version
+from engine import audio
 from systems.updates import Updater, can_install
 from ui.loader import draw_loader
 from ui.widgets import ALERT, AMBER, BONE, DIM, button, draw_text, plate, shade, wrap
@@ -16,11 +17,17 @@ LATER = pygame.Rect(MIDDLE + 10, 480, 280, 54)
 
 
 def _accept(updater: Updater) -> None:
+    audio.play("ui_click")
     if updater.state == "asking" and can_install(updater.offer):
         updater.install()
     else:  # from source, or after a failed download
         webbrowser.open(updater.offer.page)
         updater.state = "dismissed"
+
+
+def _later(updater: Updater) -> None:
+    audio.play("ui_back")
+    updater.state = "dismissed"
 
 
 def handle(updater: Updater, event: pygame.event.Event) -> None:
@@ -29,12 +36,12 @@ def handle(updater: Updater, event: pygame.event.Event) -> None:
     if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
         _accept(updater)
     elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-        updater.state = "dismissed"
+        _later(updater)
     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
         if NOW.collidepoint(event.pos):
             _accept(updater)
         elif LATER.collidepoint(event.pos):
-            updater.state = "dismissed"
+            _later(updater)
 
 
 def draw(screen: pygame.Surface, updater: Updater, mouse: tuple) -> None:

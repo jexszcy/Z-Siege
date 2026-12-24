@@ -20,6 +20,8 @@ SLICE = 0.03  # seconds of loading each frame: the window keeps answering and th
 
 
 class SplashScene(Scene):
+    ambience = None  # the opening sting is heard on its own
+
     def __init__(self) -> None:
         self.work = self._load()
         self.loaded = 0.0  # share of the jobs done
@@ -28,6 +30,7 @@ class SplashScene(Scene):
 
     def _load(self) -> Iterator[float]:
         """One small job at a time, giving the share done after each."""
+        audio.play("intro")
         from systems import updates  # slow to import, like the title screen, so not before the logo
         from ui.lobby import thumbnail
         from ui.main_menu import BESTIARY, CARD, TitleScene, zombie_art  # and with it the rest of the game

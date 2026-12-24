@@ -5,6 +5,7 @@ from collections.abc import Callable
 import pygame
 
 import config
+from engine import audio
 from engine.scene_manager import Scene
 from systems import scores
 from systems.profile import NAME_LENGTH, Profile
@@ -39,6 +40,14 @@ class ScoresScene(Scene):
         self.mode = mode % len(MODES)
         self.rows = scores.best(self.mode)
 
+    def _leave(self) -> None:
+        audio.play("ui_back")
+        self.next = self.back()
+
+    def _rename(self) -> None:
+        audio.play("ui_click")
+        self.draft = self.profile.name
+
     def handle(self, event: pygame.event.Event) -> None:
         if self.typing:
             if event.type == pygame.TEXTINPUT:
@@ -47,25 +56,29 @@ class ScoresScene(Scene):
                 if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.profile.rename(self.draft)
                     self.draft = None
+                    audio.play("ui_click")
                 elif event.key == pygame.K_ESCAPE:
                     self.draft = None
+                    audio.play("ui_back")
                 elif event.key == pygame.K_BACKSPACE:
                     self.draft = self.draft[:-1]
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                self.next = self.back()
+                self._leave()
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                 step = 1 if event.key == pygame.K_RIGHT else -1
+                audio.play("ui_move")
                 self._show(MODE_ORDER[(MODE_ORDER.index(self.mode) + step) % len(MODE_ORDER)])
             elif event.key == pygame.K_n:
-                self.draft = self.profile.name
+                self._rename()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if BACK.collidepoint(event.pos):
-                self.next = self.back()
+                self._leave()
             elif RENAME.collidepoint(event.pos):
-                self.draft = self.profile.name
+                self._rename()
             for i, mode in enumerate(MODE_ORDER):
                 if tab(i).collidepoint(event.pos):
+                    audio.play("ui_move")
                     self._show(mode)
 
     def draw(self, screen: pygame.Surface) -> None:

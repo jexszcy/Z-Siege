@@ -6,7 +6,7 @@ from functools import cache
 import pygame
 
 import config
-from engine import asset_manager as assets
+from engine import asset_manager as assets, audio
 from engine.scene_manager import Scene
 from systems.characters import ROSTER, TRAITS, Character
 from systems.profile import Profile
@@ -46,20 +46,28 @@ class RosterScene(Scene):
         self.selected = index % len(ROSTER)
         character = ROSTER[self.selected]
         short = character.price - self.profile.tags
-        self.message = "" if self.profile.pick(character) else f"{character.name}: {short} more dog tags needed"
+        new = character.key not in self.profile.owned
+        picked = self.profile.pick(character)
+        audio.play("deny" if not picked else "buy" if new else "ui_click")
+        self.message = "" if picked else f"{character.name}: {short} more dog tags needed"
+
+    def _leave(self) -> None:
+        audio.play("ui_back")
+        self.next = self.back()
 
     def handle(self, event: pygame.event.Event) -> None:
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_c):
-                self.next = self.back()
+                self._leave()
             elif event.key == pygame.K_RETURN:
                 self._pick(self.selected)
             elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                audio.play("ui_move")
                 self.selected, self.message = (self.selected + step) % len(ROSTER), ""
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if BACK.collidepoint(event.pos):
-                self.next = self.back()
+                self._leave()
             for i in range(len(ROSTER)):
                 if card(i).collidepoint(event.pos):
                     self._pick(i)

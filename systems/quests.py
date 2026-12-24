@@ -152,7 +152,6 @@ class Quest:
     def win(self, world) -> None:
         world.won = True
         world.tags += TAGS[self.level]
-        world.events.append("buy")
 
     @property
     def collected(self) -> int:
@@ -194,11 +193,11 @@ class Quest:
             self.final, world.wave = True, WAVE[level] + 2
             self.queue += self._pick(world, HORDE[level] * 2)
             self.horde_in = HORDE_EVERY[level]
-            world.events.append("roar")
+            world.events.append("horde")
         if self.horde_in <= 0:
             self.queue += self._pick(world, HORDE[level] + int(self.peak * HORDE[level]))
             self.horde_in = HORDE_EVERY[level]
-            world.events.append("roar")
+            world.events.append("horde")
         if self.trickle_in <= 0:
             self.trickle_in = TRICKLE[level]
             if len(world.zombies) < ALIVE[level] // 2:
@@ -221,7 +220,7 @@ class Quest:
             for zombie in world.zombies:
                 self.toughen(world, zombie, fresh=False)
             self.queue += self._pick(world, HORDE[self.level] // 2)
-            world.events.append("roar")
+            world.events.append("horde")
 
     def toughen(self, world, zombie, fresh: bool = True) -> None:
         """The further the job, the faster and harder the dead. Bosses are as they are."""
@@ -349,7 +348,7 @@ class Rescue(Quest):
                 if npc.leader < 0 and len(line) < CARRY and npc.pos.distance_squared_to(player.pos) < 48 * 48:
                     npc.leader = i
                     line.append(npc)
-                    world.events.append("buy")
+                    world.events.append("follow")
             for place, npc in enumerate(line):  # each walks in the leader's footprints, so never into a wall
                 back = 2 + place * 2
                 spot = trail[-back] if len(trail) >= back else trail[0]
@@ -361,7 +360,7 @@ class Rescue(Quest):
             npc.angle, npc.leader = math.pi / 2, -1
             self.saved.append(npc)
             self.done += 1
-            world.events.append("buy")
+            world.events.append("deliver")
 
     @staticmethod
     def _walk(npc: Npc, spot: Vector2, step: float) -> None:
@@ -405,7 +404,7 @@ class Fetch(Quest):
                 if self.carried[i] < CARRY and item.distance_squared_to(player.pos) < 40 * 40:
                     self.items.remove(item)
                     self.carried[i] += 1
-                    world.events.append("switch")
+                    world.events.append("pickup")
 
 
 class Fuel(Fetch):
@@ -419,7 +418,7 @@ class Fuel(Fetch):
             if player.hp > 0 and self.carried[i] and player.pos.distance_squared_to(self.goal) < 150 * 150:
                 self.done = min(self.need, self.done + self.carried[i])
                 self.carried[i] = 0
-                world.events.append("buy")
+                world.events.append("deliver")
 
     def objective(self, world) -> tuple[str, str]:
         return (f"FUEL {self.done}/{self.need}",
@@ -460,7 +459,7 @@ class Cure(Fetch):
                     self.npcs.remove(npc)
                     self.done += 1
                     world.effects.append(Effect("summon", npc.pos, 0.6))
-                    world.events.append("buy")
+                    world.events.append("cure")
                 elif npc.bite <= 0:
                     npc.bite = 1.2
                     player.hurt(8 + 4 * self.level)
@@ -548,6 +547,7 @@ class Bosses(Quest):
             if world.break_left > 0:
                 return
             self.fighting, world.in_wave, world.wave_time = True, True, 0.0
+            world.events.append("wave")
             players = world.standing()
             near = [s for s in world.map.spawns  # looked up once: the list is long
                     if any(s.distance_squared_to(p.pos) < BOSS_WITHIN ** 2 for p in players) and not world.seen(s)]
@@ -574,6 +574,8 @@ class Bosses(Quest):
                 player.hp = player.max_hp
         if self.done >= self.need:
             self.win(world)
+        else:
+            world.events.append("clear")
 
     def objective(self, world) -> tuple[str, str]:
         if self.fighting:

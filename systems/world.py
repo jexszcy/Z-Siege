@@ -395,7 +395,7 @@ class World:
                     self.banner = []
                 self.banner.append(zombie.boss)
                 self.slow_left = config.BOSS_INTRO
-                self.events.append("roar")
+                self.events.append("boss")
 
     def _outro(self, dt: float) -> None:
         """The quest is won: what is left of the dead bursts, one after another, in slow motion."""
@@ -435,6 +435,8 @@ class World:
                             if player.hp > 0 else player.max_hp / 2
                         characters.restock(player.character, player)
                 self.events.append("wave")
+                if self.wave > 1 and waves.tier(self.wave) > waves.tier(self.wave - 1):
+                    self.events.append("rage")  # the dead step up a level
             return
         self.wave_time += dt
         self.spawn_timer -= dt
@@ -456,7 +458,7 @@ class World:
                 if not player.gone and player.hp <= 0:
                     player.hp = player.max_hp / 2  # up again in time to shop
             self.bolts.clear()
-            self.events.append("buy")
+            self.events.append("clear")
             self.in_wave = False
             self.break_left = config.BREAK_TIME
 
@@ -705,7 +707,7 @@ class World:
         for player in self.players:  # a team does not squabble over who got the last shot
             player.money += zombie.reward
         self.effects.append(Effect("corpse", zombie.pos, 8.0, zombie.angle, zombie.kind.name))
-        self.events.append("die")
+        self.events.append("die_" + zombie.kind.name)
         if zombie.kind.splits_into:
             self._split(zombie)
         if self.rng.random() < zombie.drop:
@@ -1079,6 +1081,7 @@ class World:
                 zombie.lunge = config.LUNGE_WINDUP + config.LUNGE_TIME
                 zombie.lunge_wait = config.LUNGE_EVERY
                 zombie.lunge_dir = (player.pos - zombie.pos).normalize()
+                self.events.append("lunge")
                 return
             if toward.length_squared() > 0:
                 pace = zombie.speed * (config.HURRY if distance > config.HURRY_BEYOND else 1.0)

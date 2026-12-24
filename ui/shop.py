@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import pygame
 
 import config
-from engine import asset_manager as assets
+from engine import asset_manager as assets, audio
 from systems import items, throwables
 from systems.weapons import WEAPONS, WeaponSpec
 from systems.world import World
@@ -136,7 +136,7 @@ class ShopView:
         if offer is None:
             return True
         last, when = self._last_click
-        self.selected = offer
+        self._select(offer)
         if offer == last and now - when <= DOUBLE_CLICK_MS:
             self.buy(offer, now)
             self._last_click = (None, now)  # a triple click must not buy twice
@@ -159,7 +159,12 @@ class ShopView:
                 along = delta.dot(step)
                 return along + 3 * abs(delta.cross(pygame.Vector2(step)))
 
-            self.selected = min(ahead, key=cost)
+            self._select(min(ahead, key=cost))
+
+    def _select(self, offer: Offer) -> None:
+        if offer != self.selected:
+            audio.play("ui_move")
+        self.selected = offer
 
     def buy(self, offer: Offer, now: int) -> bool:
         deal = quote(self.world, offer)

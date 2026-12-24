@@ -8,6 +8,7 @@ from collections.abc import Callable
 import pygame
 
 import config
+from engine import audio
 from engine.scene_manager import Scene
 from systems import coop, rooms, zerotier
 from systems.characters import ROSTER
@@ -67,6 +68,7 @@ class CoopScene(Scene):
         self.progress: float | None = None
         self.joined = False  # on the ZeroTier network, so there is something to leave
         self.state = ""
+        self.ticked: int | None = None  # the countdown second last heard
         self._do("Looking for ZeroTier...", lambda cancel: zerotier.ready(),
                  lambda found: self._go("menu" if found else "setup"))
 
@@ -97,6 +99,7 @@ class CoopScene(Scene):
         self.host = self.client = self.lobby = self.counting = None
 
     def _leave(self, then: Callable[[], Scene]) -> None:
+        audio.play("ui_back")
         self._drop()
         self.next = loader.Leaving(then) if self.joined else then()
 
@@ -109,6 +112,7 @@ class CoopScene(Scene):
             threading.Thread(target=zerotier.leave).start()  # nobody waits for this one
         title = self.back()
         title.notice = GAVE_UP
+        audio.play("deny")
         self.next = title
 
     def close(self) -> None:
@@ -126,6 +130,7 @@ class CoopScene(Scene):
             self.found, self.top = found, 0
             self._go("rooms")
 
+        audio.play("ui_click")
         self._do("Looking for public rooms...", rooms.browse, show)
 
     def _pick(self, row: int) -> None:
@@ -141,6 +146,7 @@ class CoopScene(Scene):
                 "mode": self.host.mode, "players": len(self.host.characters)}
 
     def _toggle_public(self) -> None:
+        audio.play("ui_click")
         if self.listing:
             self._unlist()
         elif self.host:
@@ -154,6 +160,7 @@ class CoopScene(Scene):
     # -- choices ---------------------------------------------------------
 
     def _install(self) -> None:
+        audio.play("ui_click")
         if zerotier.installed():
             self._set_up(None)
             return
@@ -173,12 +180,14 @@ class CoopScene(Scene):
             self.host, self.code = room
             self._go("lobby")
 
+        audio.play("ui_click")
         character, name, self.joined = self.profile.chosen, self.profile.name, True
         self._do("Opening your room...", lambda cancel: open_room(character, name, cancel), opened,
                  discard=lambda room: room[0].close())
 
     def _join(self) -> None:
         parsed = coop.parse_code(self.code)
+        audio.play("ui_click" if parsed else "deny")
         if not parsed:
             self.note = "A code looks like 1a2b3c4d5e-K7QF2M"
             return
@@ -194,6 +203,7 @@ class CoopScene(Scene):
                  discard=lambda client: client.close())
 
     def _survivor(self, step: int) -> None:
+        audio.play("ui_move")
         owned = [c for c in ROSTER if c.key in self.profile.owned]
         now = next(i for i, c in enumerate(owned) if c.key == self.profile.chosen)
         self.profile.pick(owned[(now + step) % len(owned)])
@@ -205,20 +215,24 @@ class CoopScene(Scene):
 
     def _map(self, step: int) -> None:
         if self.host:
+            audio.play("ui_move")
             themes = list(config.THEMES)
             self.host.theme = themes[(themes.index(self.host.theme) + step) % len(themes)]
             self.host.announce()
 
     def _mode(self) -> None:
         if self.host:
+            audio.play("ui_move")
             self.host.mode = MODE_ORDER[(MODE_ORDER.index(self.host.mode) + 1) % len(MODE_ORDER)]
             self.host.announce()
 
     def _rename(self) -> None:
+        audio.play("ui_click")
         self.before, self.draft = self.state, self.profile.name
         self._go("name")
 
     def _named(self) -> None:
+        audio.play("ui_click")
         if clean_name(self.draft):
             self.profile.rename(self.draft)
             if self.host:
@@ -230,6 +244,7 @@ class CoopScene(Scene):
 
     def _toggle_ready(self) -> None:
         if self.client and self.lobby:
+            audio.play("ui_click")
             ready = not self.lobby["ready"][self.lobby["you"]]
             self.lobby["ready"][self.lobby["you"]] = ready  # shown at once; the host confirms
             self.client.send({"type": "ready", "ready": ready})
@@ -238,6 +253,7 @@ class CoopScene(Scene):
 
     def _start(self) -> None:
         if self.host and not self.host.begin_countdown():
+            audio.play("deny")
             self.note = "Not everyone is ready"
 
     @property
@@ -276,16 +292,19 @@ class CoopScene(Scene):
             if enter:
                 self._named()
             elif key == pygame.K_ESCAPE:
+                audio.play("ui_back")
                 self._go(self.before)
             elif key == pygame.K_BACKSPACE:
                 self.draft = self.draft[:-1]
         elif key == pygame.K_ESCAPE:
             if state in ("code", "rooms"):
+                audio.play("ui_back")
                 self._go("menu")
             elif state == "error" and self.joined:
                 back = self.back
                 self._leave(lambda: CoopScene(back))
             elif state == "error":
+                audio.play("ui_back")
                 self._go("menu")
             else:
                 self._leave(self.back)
@@ -326,6 +345,7 @@ class CoopScene(Scene):
                 self._toggle_public()
             elif key == pygame.K_c and self.host:
                 pygame.scrap.put_text(self.code)
+                audio.play("ui_click")
                 self.note = "Code copied"
 
     def _click(self, pos: tuple) -> None:
@@ -345,6 +365,7 @@ class CoopScene(Scene):
         elif self.state == "menu" and FIRST.collidepoint(pos):
             self._create()
         elif self.state == "menu" and SECOND.collidepoint(pos):
+            audio.play("ui_click")
             self.code = ""
             self._go("code")
         elif self.state == "menu" and lobby.RENAME.collidepoint(pos):
@@ -373,9 +394,14 @@ class CoopScene(Scene):
         if self.busy and self.deadline is not None and time.monotonic() > self.deadline:
             self._give_up()
             return
+        if self.countdown != self.ticked:  # one beep a second on the way down
+            self.ticked = self.countdown
+            if self.ticked and self.ticked > 0:  # a guest's clock can run below zero
+                audio.play("tick")
         if self.task and self.task.done:
             task, self.task = self.task, None
             if task.error:
+                audio.play("deny")
                 self._go("error", task.error)
             else:
                 self.then(task.value)
@@ -412,6 +438,7 @@ class CoopScene(Scene):
         if self.client.error:
             error = self.client.error
             self._drop()
+            audio.play("deny")
             self._go("error", error)
 
     # -- drawing ---------------------------------------------------------

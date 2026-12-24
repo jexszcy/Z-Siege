@@ -2,7 +2,7 @@ import pygame
 
 import config
 import version
-from engine import asset_manager as assets
+from engine import asset_manager as assets, audio
 from ui import ambient as fx, loader, update_prompt
 from engine.animation import Animation
 from engine.scene_manager import Scene
@@ -79,10 +79,12 @@ class TitleScene(Scene):
             self.walkers.append(Animation(assets.sheet(sheet, cell)[0], fps=walk_rate(kind.speed)))
 
     def _select(self, index: int) -> None:
+        audio.play("ui_move")
         TitleScene.selected = index % len(self.themes)
         self._load_walkers()
 
     def _play(self) -> None:
+        audio.play("ui_click")
         loader.flash("Building the map...")
         quest, difficulty = quests.split(TitleScene.mode)
         self.next = PlayScene(back=TitleScene, theme=self.themes[TitleScene.selected],
@@ -90,12 +92,15 @@ class TitleScene(Scene):
                               briefing=True)
 
     def _scores(self) -> None:
+        audio.play("ui_click")
         self.next = ScoresScene(TitleScene, TitleScene.mode)
 
     def _kind(self, quest: bool) -> None:
+        audio.play("ui_move")
         TitleScene.mode = quests.mode_of(quest, quests.split(TitleScene.mode)[1])
 
     def _harder(self, difficulty: int) -> None:
+        audio.play("ui_move")
         TitleScene.mode = quests.mode_of(quests.split(TitleScene.mode)[0], difficulty % len(DIFFICULTIES))
 
     def _clicked(self, index: int) -> None:
@@ -108,9 +113,11 @@ class TitleScene(Scene):
             self._play()
 
     def _survivors(self) -> None:
+        audio.play("ui_click")
         self.next = RosterScene(back=TitleScene)
 
     def _coop(self) -> None:
+        audio.play("ui_click")
         self.next = CoopScene(back=TitleScene)
 
     def handle(self, event: pygame.event.Event) -> None:

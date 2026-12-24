@@ -8,6 +8,7 @@ from collections.abc import Callable
 import pygame
 
 import config
+from engine import audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
 from systems import coop, quests, zerotier
@@ -54,14 +55,10 @@ class CoopPlayScene(PlayScene):
         zerotier.leave()
 
     def _to_title(self) -> None:
+        audio.play("ui_back")
         self._abandon()
         self.session.close()
         self.next = loader.Leaving(self.back)
-
-    def _quit(self) -> None:
-        if self.quit_armed:
-            self._to_title()
-        self.quit_armed = True
 
     def _restart(self) -> None:
         self._to_title()  # a new run starts in a new lobby
@@ -152,6 +149,7 @@ class CoopPlayScene(PlayScene):
             self._lose("Lost the connection to the host")
 
     def _lose(self, why: str) -> None:
+        audio.play("deny")
         self.lost = why
         self.session.close()
 

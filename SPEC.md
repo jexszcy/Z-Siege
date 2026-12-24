@@ -16,6 +16,22 @@ spec (see git history), which was not the intended game.
 - **Best scores.** Kept in `scores.db` (SQLite) beside the save, never sent anywhere. Survival ranks
   by wave, quests by time.
 
+## Sound
+
+All of it is synthesized by `tools/make_sounds.py`, so nothing is borrowed; `engine/audio.py` plays it.
+M mutes all of it.
+
+- **Background.** One 24 s loop for the menus and one for each location (night woods, an open road,
+  dead wards, a windy graveyard, a running warehouse), quieter than the effects, cross-faded over
+  1.5 s. It stops when a run is over.
+- **Zombies.** Groans, attack snarls and death cries for each kind (bosses share a voice, as do
+  splitters of every size; skeletons rattle), fainter the farther off, at most three living voices
+  and two deaths at once, so a horde is not noise. A hiss warns of a lunge.
+- **Moments.** App start, run start, wave start and clear, a new rage level, a boss's arrival, quest
+  hordes, team mates falling and getting up, game over and quest won.
+- **The rest.** A few takes of every gun, reloads, hits, hurt, explosions, planks breaking and being
+  nailed, supplies, the shop and quest steps, and the menus.
+
 ## Co-op lobby
 
 Everyone sets a name, previews their survivor (only ones they own) and sees the chosen map and mode.

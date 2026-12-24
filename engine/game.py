@@ -9,7 +9,9 @@ from ui.splash import SplashScene
 
 class Game:
     def __init__(self) -> None:
-        pygame.mixer.pre_init(22050, -16, 1, 512)  # small buffer so shots are not late
+        # Small buffer so shots are not late. No changes allowed: the mixer stays in the sound files'
+        # own format and SDL converts the mix, not every file on load (4x the memory at 48 kHz stereo).
+        pygame.mixer.pre_init(22050, -16, 1, 512, allowedchanges=0)
         pygame.init()
         pygame.display.set_icon(pygame.image.load(resource("icons", "app.png")))  # before the window opens
         # SCALED keeps the logical resolution and remaps mouse coordinates for us.
@@ -22,7 +24,7 @@ class Game:
         self.scenes = SceneManager(SplashScene())
         self.scenes.scene.draw(self.screen)  # the logo at once, not a black window
         pygame.display.flip()
-        audio.start_music()
+        audio.start()
 
     def run(self) -> None:
         running = True
@@ -38,6 +40,7 @@ class Game:
                 else:
                     self.scenes.scene.handle(event)
             self.scenes.update(dt)
+            audio.ambience(self.scenes.scene.ambience)  # does nothing until it changes
             self.scenes.scene.draw(self.screen)
             pygame.display.flip()
         pygame.quit()  # the window goes at once; leaving a room can take a few seconds more

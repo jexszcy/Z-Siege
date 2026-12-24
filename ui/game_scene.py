@@ -22,7 +22,9 @@ from ui.widgets import shade
 from ui.world_view import draw_prompt, draw_world, preload, zombie_art
 
 SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, "shotgun": 7.0, "sniper": 8.0,
-         "rifle": 3.0, "lmg": 3.0, "explode": 8.0, "slam": 10.0, "roar": 6.0, "hurt": 4.0}
+         "rifle": 3.0, "lmg": 3.0, "explode": 8.0, "slam": 10.0, "roar": 6.0, "boss": 6.0, "horde": 6.0, "rage": 6.0,
+         "hurt": 4.0}
+HEARD = 700.0  # px: how far off a zombie can still be heard, a little past the edge of the screen
 
 
 class PlayScene(Scene):
@@ -49,12 +51,19 @@ class PlayScene(Scene):
         self.paused = False
         self.briefing = briefing  # reading what to do; nothing moves until it is dismissed
         self.recorded = self.best = False  # this run is in the scores, and tops them
+        self.started = self.ended = False  # the sounds for either end of the run have played
+        self.up = len(self.world.standing())  # who was on their feet, to hear them fall and get up
+        self.next_voice = 0  # ticks before which no other zombie is heard
         self.shake = 0.0
         self.view = self.world.player.view  # eases toward what the scope and gun allow
         self.canvas = pygame.Surface(canvas_size(config.VIEW_MAX)).convert()
         first = self.canvas.subsurface((0, 0, *canvas_size(self.view)))  # paint the ground around the start now,
         corner = -Camera(self.world.player.pos, view=self.view).to_screen(Vector2())  # not on the first frame
         self.world.map.draw(first, (round(corner.x), round(corner.y)))
+
+    @property
+    def ambience(self) -> str | None:
+        return None if self.world.over else self.theme  # the end of a run is heard on its own
 
     def handle(self, event: pygame.event.Event) -> None:
         if self.briefing:
@@ -94,15 +103,19 @@ class PlayScene(Scene):
         return self.world.player if self.world.player.hp > 0 or not standing else standing[0]
 
     def _resume(self) -> None:
+        audio.play("ui_back")
         self.paused = self.quit_armed = False
 
     def _quit(self) -> None:
         """Two presses, so a run is never lost by accident."""
         if self.quit_armed:
             self._to_title()
+        else:
+            audio.play("ui_click")
         self.quit_armed = True
 
     def _to_title(self) -> None:
+        audio.play("ui_back")
         self._abandon()
         self.next = self.back()
 
@@ -122,6 +135,7 @@ class PlayScene(Scene):
             money=world.earned, players=len(world.players))
 
     def _restart(self) -> None:
+        audio.play("ui_click")
         loader.flash("Building the map...")
         self.next = PlayScene(self.back, self.theme, level=self.level, difficulty=self.world.difficulty)
 
@@ -136,13 +150,16 @@ class PlayScene(Scene):
         elif key == pygame.K_b and not self.paused:
             self.shop_open = not self.shop_open
             self.fire_held = False
+            audio.play("ui_open" if self.shop_open else "ui_back")
         elif key == pygame.K_ESCAPE:
             if self.shop_open:
                 self.shop_open = False
+                audio.play("ui_back")
             elif self.paused:
                 self._resume()
             else:
                 self.paused, self.fire_held = True, False
+                audio.play("ui_click")
         elif self.shop_open:
             self.shop.key(key, pygame.time.get_ticks())
         elif self.paused:
@@ -174,6 +191,8 @@ class PlayScene(Scene):
         elif self.shop_open:
             if left:
                 self.shop_open = self.shop.click(event.pos, pygame.time.get_ticks())
+                if not self.shop_open:
+                    audio.play("ui_back")
         elif self.paused:
             if left and overlays.RESUME.collidepoint(event.pos):
                 self._resume()
@@ -220,6 +239,38 @@ class PlayScene(Scene):
             audio.play(name)
             self.shake = max(self.shake, SHAKE.get(name, 0.0))
         self.world.events.clear()
+        self._milestones()
+        if self._playing:
+            self._voices()
+
+    def _milestones(self) -> None:
+        """What the simulation does not call out: a run starting and ending, people falling and rising."""
+        world = self.world
+        if not (self.started or self.briefing or world.hold > 0 or world.over):
+            self.started = True
+            audio.play("start")
+        up = len(world.standing())
+        if world.over:
+            if not self.ended:
+                self.ended = True
+                audio.play("win" if world.won else "gameover")
+        elif up != self.up:
+            audio.play("down" if up < self.up else "revive")
+        self.up = up
+
+    def _voices(self) -> None:
+        """Now and then one of the dead nearby is heard: one at a time, however big the crowd."""
+        now = pygame.time.get_ticks()
+        if now < self.next_voice:
+            return
+        self.next_voice = now + audio.rng.randint(350, 1200)
+        ears = self._eye().pos
+        near = [z for z in self.world.zombies if z.pos.distance_squared_to(ears) < HEARD * HEARD]
+        if near:
+            zombie = audio.rng.choice(near)
+            mood = "attack" if zombie.attacking else "groan"
+            volume = 1 - 0.7 * zombie.pos.distance_to(ears) / HEARD  # fainter the farther off
+            audio.play(f"{mood}_{audio.family(zombie.kind.name)}", volume)
 
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(not self._playing)
