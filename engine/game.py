@@ -2,10 +2,9 @@ import pygame
 
 import config
 from engine import audio
-from systems import updates
 from utils.resource_paths import resource
 from engine.scene_manager import SceneManager
-from ui.main_menu import TitleScene
+from ui.splash import SplashScene
 
 
 class Game:
@@ -20,9 +19,10 @@ class Game:
         pygame.display.set_caption(config.TITLE)
         pygame.display.toggle_fullscreen()  # opens fullscreen, as F11 would leave it; F11 goes back to a window
         self.clock = pygame.time.Clock()
+        self.scenes = SceneManager(SplashScene())
+        self.scenes.scene.draw(self.screen)  # the logo at once, not a black window
+        pygame.display.flip()
         audio.start_music()
-        updates.current.check()
-        self.scenes = SceneManager(TitleScene())
 
     def run(self) -> None:
         running = True

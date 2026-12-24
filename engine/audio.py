@@ -10,13 +10,20 @@ muted = False
 
 
 @cache
-def _sound(name: str) -> pygame.mixer.Sound:
+def load(name: str) -> pygame.mixer.Sound:
     return pygame.mixer.Sound(resource("audio", f"{name}.wav"))
+
+
+def names() -> list[str]:
+    """The effects there are to load: none without an audio device."""
+    if not pygame.mixer.get_init():
+        return []
+    return sorted(file.stem for file in resource("audio").glob("*.wav") if file.stem != "music")
 
 
 def play(name: str) -> None:
     if pygame.mixer.get_init() and not muted:
-        _sound(name).play()
+        load(name).play()
 
 
 def start_music() -> None:

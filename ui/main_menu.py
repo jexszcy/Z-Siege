@@ -13,13 +13,13 @@ from systems.characters import BY_NAME
 from systems.profile import Profile
 from ui.coop_menu import CoopScene
 from ui.game_scene import PlayScene
+from ui.lobby import thumbnail
 from ui.roster import RosterScene
 from ui.scores_view import ScoresScene
 from ui.shop import DOUBLE_CLICK_MS
 from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate,
                         shade)
 from ui.world_view import walk_rate, zombie_art
-from utils.resource_paths import resource
 
 HELP = (
     "W A S D: move     Mouse: aim     Left click: fire     Right click: throw or lay     R: reload",
@@ -66,10 +66,7 @@ class TitleScene(Scene):
 
     def __init__(self) -> None:
         self.themes = list(config.THEMES)
-        self.thumbs = [
-            pygame.transform.smoothscale(pygame.image.load(resource("backgrounds", f"{t}.jpg")).convert(), CARD)
-            for t in self.themes
-        ]
+        self.thumbs = [thumbnail(theme, *CARD) for theme in self.themes]
         self._load_walkers()
         self.profile = Profile.load()
         self.clicked = (-1, 0)  # the place last clicked, and when: twice in a row starts it

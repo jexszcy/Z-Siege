@@ -5,6 +5,8 @@ spec (see git history), which was not the intended game.
 
 ## Before, during and after a run
 
+- **Loading screen.** The game opens fullscreen on its logo with a progress bar while the sounds and
+  the title screen's pictures are read. It stays at least 1.5 s; closing, F11 and M work on it.
 - **Briefing.** A run opens on what it is for: the job, what to collect and how. Alone, Enter or a
   click starts it; in co-op the world waits 8 s.
 - **Boss introduction.** The first time a boss is on a screen, the game drops to a fifth of its
