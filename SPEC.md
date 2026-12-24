@@ -37,6 +37,12 @@ Finishing pays 60 / 150 / 400 dog tags. In co-op a fallen player gets up after 2
 mate, and what they carried is put down where they fell. Called-up zombies (boss hordes,
 skeletons) pay a fifth of the usual and rarely drop supplies.
 
+No quest map is square, and each is new every game. Forest: a cabin with a lean-to, ruined huts,
+fallen trees and thickets. Highway: a long winding road with a barrier down the middle, jams and
+filling stations. Hospital: corridors, a lobby, wards with rows of beds, store rooms, offices and
+waiting rooms, in a yard. Graveyard: an irregular maze with burial courts. Warehouse: racks and
+offices inside the compound.
+
 ## Commands
 
     .\.venv\Scripts\python.exe main.py          # play

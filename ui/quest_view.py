@@ -19,7 +19,7 @@ CYAN = (90, 220, 255)
 def _people() -> list:
     sheet = assets.image("quest/civilians.png")
     cell = sheet.get_height() // 4
-    return [[sheet.subsurface((col * cell, row * cell, cell, cell)) for col in range(6)] for row in range(4)]
+    return [[sheet.subsurface((col * cell, row * cell, cell, cell)) for col in range(12)] for row in range(4)]
 
 
 @cache
@@ -79,10 +79,10 @@ def draw_quest(screen: pygame.Surface, world: World, camera: Camera, patient: tu
         degrees = round(math.degrees(npc.angle) / 8) * 8 % 360
         if theme == "hospital":  # sick: they look like the dead, ringed so nobody mistakes them
             pygame.draw.circle(screen, CYAN, at, 38, 3)
-            image = pygame.transform.rotate(patient[frame_index(npc.anim, 6, 6)], -degrees)
+            image = pygame.transform.rotate(patient[frame_index(npc.anim, 9, 12)], -degrees)
         else:
             moving = npc.leader >= 0
-            image = _person(npc.look, frame_index(npc.anim, 8, 6) if moving else 0, degrees)
+            image = _person(npc.look, frame_index(npc.anim, 14, 12) if moving else 4, degrees)
             if theme == "forest" and npc.leader < 0 and npc not in quest.saved:
                 pygame.draw.circle(screen, (255, 214, 90), at, 34, 2)  # still out here, waiting for you
         _put(screen, image, at)

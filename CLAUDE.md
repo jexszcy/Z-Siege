@@ -19,8 +19,16 @@ survivor sprites:
 Look at every new sheet against these points before using it. A survivor sheet makes a good camera
 reference in Flow.
 
-All art comes from Google Flow. Never draw or composite new art in code; `tools/build_art.py` only
-cuts, sizes and animates the pictures in `art/raw/`. Generate only in the game's Flow project:
+Walls and props are the exception: seen from above and tilted a little, so each shows its top and a
+front face.
+
+Animations are one picture each in `art/raw/anim/`, a 4x3 grid of 12 frames (the names are listed at
+the top of `tools/build_art.py`). A missing one is made from the first paintings in `art/raw/`.
+Give the generator no reference picture for a new character: it copies the character, not just the camera.
+
+All art is generated: Gemini and ChatGPT by default, Google Flow only when asked for. Never draw or
+composite new art in code; `tools/build_art.py` only cuts, sizes and animates the pictures in
+`art/raw/`. Flow work goes only in the game's Flow project:
 https://flow.google.com/project/96e81bb1-9cc8-4126-be72-5e4699878b02
 
 ## Performance and waiting

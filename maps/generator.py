@@ -20,7 +20,9 @@ Cell = tuple[int, int]
 COLS, ROWS = config.MAP_SIZE
 TILE = config.TILE_SIZE
 CENTRE = (COLS // 2, ROWS // 2)
-CHUNK = 512  # px of a quest map painted at once
+SCALE = 1.5  # how big the survival compound is
+PROP_AREA = 72 * 56  # tiles the counts in PROPS are meant for
+CHUNK = 512  # px of a map painted at once
 CHUNKS_KEPT = 36  # enough for the widest view and a ring around it
 
 # theme: (picture number, width, height in tiles, how many)
@@ -106,8 +108,8 @@ def _openings(interior: set[Cell], walls: set[Cell], rng: random.Random, extra: 
 def _props(theme: str, walls: set[Cell], openings: set[Cell], rng: random.Random, cols: int, rows: int) -> list:
     """Cover for the compound, clear of its openings and of the middle."""
     keep_clear = {(x + i, y + j) for x, y in openings for i in range(-2, 3) for j in range(-2, 3)}
-    keep_clear |= {(cols // 2 + i, rows // 2 + j) for i in range(-3, 4) for j in range(-3, 4)}
-    return scatter_props(theme, set(walls) | keep_clear, rng, cols, rows, cols * rows / (COLS * ROWS))
+    keep_clear |= {(cols // 2 + i, rows // 2 + j) for i in range(-7, 8) for j in range(-4, 5)}
+    return scatter_props(theme, set(walls) | keep_clear, rng, cols, rows, cols * rows / PROP_AREA)
 
 
 def scatter_props(theme: str, taken: set[Cell], rng: random.Random, cols: int = COLS, rows: int = ROWS,
@@ -137,14 +139,14 @@ def _spawns(interior: set[Cell], solid: set[Cell], cols: int, rows: int) -> list
     return sorted(c for c in reachable if c not in interior and c not in solid)
 
 
-def generate(theme: str, rng: random.Random, cols: int = COLS, rows: int = ROWS, scale: float = 1.0) -> Layout:
-    """scale: how much wider and taller than usual the compound is."""
+def generate(theme: str, rng: random.Random, cols: int = COLS, rows: int = ROWS, scale: float = SCALE) -> Layout:
+    """scale: how wide and tall the compound is."""
     while True:
         interior = _outline(rng, cols, rows, scale)
         walls = {
             (x + i, y + j) for x, y in interior for i in (-1, 0, 1) for j in (-1, 0, 1)
         } - interior
-        barricades = _openings(interior, walls, rng, round((scale - 1) * 8))
+        barricades = _openings(interior, walls, rng, round((scale / SCALE - 1) * 8))
         if len(barricades) < 6 or (cols // 2, rows // 2) not in interior:
             continue
         openings = {c for run in barricades for c in run}
@@ -177,12 +179,8 @@ class GameMap:
         self.spawns = [self.centre(c) for c in self.layout.spawns]
         self._art: dict | None = None
         self._fitted: dict = {}  # prop pictures sized to their footprints
+        # A map is too big to hold as one picture: it is painted a chunk at a time, as it is seen.
         self._chunks: OrderedDict = OrderedDict()
-        # A quest map is too big to hold as one picture: it is painted a chunk at a time, as it is seen.
-        self.background = None
-        if self.cols * self.rows <= COLS * ROWS:
-            step = round(TILE * config.ZOOM)
-            self.background = self._paint(pygame.Rect(0, 0, self.cols * step, self.rows * step))
 
     def _pictures(self) -> dict:
         if self._art is None:
@@ -216,8 +214,9 @@ class GameMap:
                        for y in range(near.top // step, near.bottom // step) if (x, y) in self.layout.walls)
         for x, y in walls:
             surface.blit(art["shadow"], (x * step + 10 - area.left, y * step + 13 - area.top))
-        for x, y in walls:
-            surface.blit(art["wall"], (x * step - area.left, y * step - area.top))
+        lift = art["wall"].get_height() - step  # the front face: rows further down are painted over it
+        for x, y in sorted(walls, key=lambda c: c[1]):
+            surface.blit(art["wall"], (x * step - area.left, y * step - lift - area.top))
 
         for picture, x, y, width, height in self.layout.props:
             rect = pygame.Rect(x * step, y * step, width * step, height * step)
@@ -228,9 +227,6 @@ class GameMap:
     def draw(self, screen: pygame.Surface, corner: tuple) -> None:
         """Put the ground on screen; corner is where the screen's top left falls on the map."""
         left, top = corner
-        if self.background is not None:
-            screen.blit(self.background, (0, 0), pygame.Rect(corner, screen.get_size()))
-            return
         wide, tall = screen.get_size()
         seen = [(i, j) for i in range(left // CHUNK, (left + wide - 1) // CHUNK + 1)
                 for j in range(top // CHUNK, (top + tall - 1) // CHUNK + 1)]
@@ -253,19 +249,18 @@ class GameMap:
         fitted = self._fitted.get((picture, rect.size))
         if fitted is None:  # scaling is the slow part, and there are only a handful of sizes
             image = self._pictures()["props"][picture]
-            if (rect.width > rect.height * 1.2 and image.get_height() > image.get_width()) or (
-                rect.height > rect.width * 1.2 and image.get_width() > image.get_height()
-            ):
-                image = pygame.transform.rotate(image, 90)
-            scale = min(rect.width / image.get_width(), rect.height / image.get_height()) * 1.2
+            # it stands on its footprint and may rise above it: that is its height
+            scale = min(rect.width * 1.2 / image.get_width(), rect.height * 1.6 / image.get_height())
             image = pygame.transform.smoothscale_by(image, scale)
             shadow = pygame.mask.from_surface(image).to_surface(setcolor=(0, 0, 0, 90), unsetcolor=(0, 0, 0, 0))
             fitted = self._fitted[picture, rect.size] = (image, shadow)
         image, shadow = fitted
         # a short shadow says "low enough to shoot over"
         drop = (3, 4) if low else (10, 13)
-        surface.blit(shadow, shadow.get_rect(center=(rect.centerx + drop[0], rect.centery + drop[1])))
-        surface.blit(image, image.get_rect(center=rect.center))
+        # centred on the footprint when it fits, else standing on its near edge
+        base = rect.centery + min(image.get_height(), rect.height * 1.2) / 2
+        surface.blit(shadow, shadow.get_rect(midbottom=(rect.centerx + drop[0], base + drop[1])))
+        surface.blit(image, image.get_rect(midbottom=(rect.centerx, base)))
 
     def cell_of(self, pos: Vector2) -> Cell:
         """Cell containing pos, clamped to the map."""

@@ -636,6 +636,33 @@ def test_summoner() -> None:
     assert len(summoner.minions) == 3, "resummons ten seconds after a loss"
 
 
+def test_skeleton_rises_and_every_frame_exists() -> None:
+    """A called skeleton digs out before it moves, and no state asks a sheet for a frame it does not have."""
+    from engine import asset_manager as assets
+    from ui.world_view import player_art, zombie_art, zombie_frame
+
+    world = new_world()
+    summoner = world.spawn("summoner", world.player.pos + Vector2(250, 0))
+    summoner.pos = world.player.pos + Vector2(250, 0)
+    summoner.summon_in = DT
+    run(world, 0.1)
+    skeleton = summoner.minions[0]
+    assert summoner.cast > 0 and skeleton.rising > 0
+    where = Vector2(skeleton.pos)
+    run(world, 0.3)
+    assert skeleton.pos.distance_to(where) < 20 and zombie_frame(skeleton)[0] == 3, "still digging"
+    run(world, 1.5)
+    assert skeleton.rising <= 0 and skeleton.pos.distance_to(where) > 20
+
+    pygame.display.get_surface() or pygame.display.set_mode((config.WIDTH, config.HEIGHT))
+    for theme in config.THEMES:
+        for kind in KINDS:
+            assert all(len(row) == 12 for row in assets.sheet(*zombie_art(theme, kind))), (theme, kind)
+    for character in characters.ROSTER:
+        for spec in WEAPONS:
+            assert len(assets.sheet(*player_art(character.key, spec.key))) == 2, (character.key, spec.key)
+
+
 def test_bolt_can_be_dodged() -> None:
     world = new_world()
     summoner = world.spawn("summoner", world.player.pos + Vector2(250, 0))
@@ -1209,6 +1236,7 @@ def test_quest_maps() -> None:
         reach = flow_field(plan.start, plan.cols, plan.rows, game_map.walls, {})
         wanted = [plan.goal, *plan.spots] if theme != "warehouse" else []
         assert all(c in reach for c in wanted), (theme, level, seed)
+        assert theme != "hospital" or set(plan.spots) - plan.indoor, "the yard can be reached"
         world = World(game_map, seed=seed, team=("survivor",) * 4)
         for player in world.players:
             assert not world.blocked(player.pos, config.PLAYER_RADIUS, player.pos, planks=False), (theme, level)
@@ -1224,13 +1252,10 @@ def test_quest_maps() -> None:
 def test_maze_dead_ends() -> None:
     def dead_ends(level: int) -> int:
         game_map = GameMap("graveyard", seed=5, level=level)
-        left, top = min(game_map.layout.interior)
         count = 0
-        for i in range(18):
-            for j in range(13):
-                x, y = left + i * 4, top + j * 4
-                ways = sum((x + dx, y + dy) not in game_map.walls for dx, dy in ((3, 1), (-1, 1), (1, 3), (1, -1)))
-                count += ways == 1
+        for x, y in game_map.plan.squares:
+            ways = sum((x + dx, y + dy) not in game_map.walls for dx, dy in ((3, 1), (-1, 1), (1, 3), (1, -1)))
+            count += ways == 1
         return count
 
     few, some, all_of_them = dead_ends(0), dead_ends(1), dead_ends(2)

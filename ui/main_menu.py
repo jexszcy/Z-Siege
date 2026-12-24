@@ -16,7 +16,7 @@ from ui.game_scene import PlayScene
 from ui.roster import RosterScene
 from ui.scores_view import ScoresScene
 from ui.widgets import AMBER, BONE, DIM, EDGE, INK, PANEL, button, draw_text, plate, shade
-from ui.world_view import zombie_art
+from ui.world_view import walk_rate, zombie_art
 from utils.resource_paths import resource
 
 HELP = (
@@ -64,7 +64,7 @@ class TitleScene(Scene):
         self.walkers = []
         for kind in BESTIARY:
             sheet, cell = zombie_art(theme, kind.name)
-            self.walkers.append(Animation(assets.sheet(sheet, cell)[0], fps=4 + kind.speed / 15))
+            self.walkers.append(Animation(assets.sheet(sheet, cell)[0], fps=walk_rate(kind.speed)))
 
     def _select(self, index: int) -> None:
         TitleScene.selected = index % len(self.themes)

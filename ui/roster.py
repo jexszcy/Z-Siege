@@ -11,6 +11,7 @@ from engine.scene_manager import Scene
 from systems.characters import ROSTER, TRAITS, Character
 from systems.profile import Profile
 from systems.weapons import WEAPONS
+from ui.world_view import STANDING, player_art
 from ui.widgets import ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate, wrap
 
 BACK = pygame.Rect(config.WIDTH // 2 - 140, 640, 280, 50)
@@ -23,9 +24,7 @@ def card(index: int) -> pygame.Rect:
 @cache
 def _picture(key: str, traits: tuple, width: int, height: int) -> pygame.Surface:
     gun = next((TRAITS[t].gun for t in traits if TRAITS[t].gun), WEAPONS[0].key)
-    row = [w.key for w in WEAPONS].index(gun)
-    cell = assets.meta("sprites/player.json")["cell"]
-    frame = pygame.transform.rotate(assets.sheet(f"sprites/player_{key}.png", cell)[row][0], 90)
+    frame = pygame.transform.rotate(assets.sheet(*player_art(key, gun))[0][STANDING], 90)
     frame = frame.subsurface(frame.get_bounding_rect())  # the figure alone, so a long rifle still fits
     return pygame.transform.smoothscale_by(frame, min(1.5, width / frame.get_width(), height / frame.get_height()))
 

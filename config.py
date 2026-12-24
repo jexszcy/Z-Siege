@@ -6,7 +6,7 @@ FPS = 60
 MAX_DT = 0.05  # seconds; a stalled window must not teleport zombies
 TILE_SIZE = 48  # world units
 ZOOM = 1.5  # screen pixels per world unit
-MAP_SIZE = (72, 56)  # tiles
+MAP_SIZE = (108, 84)  # tiles
 # theme id -> name on the location screen
 THEMES = {
     "forest": "Dark Forest",
@@ -45,6 +45,8 @@ BREAK_TIME = 12.0  # between waves; Space skips
 LAND_DISTANCE = 110.0  # a flying zombie drops about two people away
 KEEP_DISTANCE = 220.0  # a summoner stays this far, close enough to be seen
 SUMMON_EVERY = 10.0
+RISE_TIME = 1.0  # a called skeleton digs its way out before it can move
+CAST_TIME = 1.0  # the summoner's gesture
 MAX_MINIONS = 3
 SLOWMO = 0.2  # how fast the game runs while a boss is introduced or a quest is won
 BOSS_INTRO = 5.0  # seconds a boss's banner stays up

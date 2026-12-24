@@ -412,8 +412,11 @@ class World:
 
     def spawn_point(self) -> Vector2:
         """Anywhere outside the walls, as long as the player cannot see it appear."""
-        hidden = [s for s in self.map.spawns if not self.seen(s)]
-        return self.rng.choice(hidden or self.map.spawns)
+        for _ in range(40):  # thousands of places, few on screen: try some, do not sift them all
+            spot = self.rng.choice(self.map.spawns)
+            if not self.seen(spot):
+                break
+        return spot
 
     def _make(self, name: str, pos: Vector2, jitter: float = 0.0) -> Zombie:
         wave = max(self.wave, 1)
@@ -940,6 +943,10 @@ class World:
         zombie.bite = max(0.0, zombie.bite - dt)
         zombie.squeeze = max(0.0, zombie.squeeze - dt)
         zombie.lunge_wait -= dt
+        zombie.cast = max(0.0, zombie.cast - dt)
+        if zombie.rising > 0:
+            zombie.rising -= dt
+            return
         if kind.summons:
             self._summon(zombie, dt)
         if zombie.boss and self._boss(zombie, dt):
@@ -1092,6 +1099,9 @@ class World:
         side = heading(zombie.angle + self.rng.choice((-1.6, 1.6, 0.0)))
         minion = self._make(zombie.kind.summons, zombie.pos)
         self.move(minion.pos, side * 34, minion.kind.radius)
+        if minion.kind.name == "skeleton":
+            minion.rising = config.RISE_TIME
+        zombie.cast = config.CAST_TIME
         zombie.minions.append(minion)
         self.born.append(minion)
         self.effects.append(Effect("summon", minion.pos, 0.5))

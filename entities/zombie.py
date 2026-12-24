@@ -81,6 +81,8 @@ class Zombie:
         self.burn_dps = 0.0
         self.airborne = kind.fly_speed > 0
         self.summon_in = 10.0
+        self.cast = 0.0  # seconds left of the summoning gesture
+        self.rising = 0.0  # seconds left of climbing out of the ground
         self.minions: list["Zombie"] = []
         self.charge = "ready"  # ready, windup, charging, recover
         self.charge_timer = 0.0
