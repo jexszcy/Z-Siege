@@ -18,6 +18,7 @@ class Game:
             (config.WIDTH, config.HEIGHT), pygame.SCALED | pygame.RESIZABLE
         )
         pygame.display.set_caption(config.TITLE)
+        pygame.display.toggle_fullscreen()  # opens fullscreen, as F11 would leave it; F11 goes back to a window
         self.clock = pygame.time.Clock()
         audio.start_music()
         updates.current.check()

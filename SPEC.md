@@ -175,7 +175,7 @@ starts again; run from source it opens the release page. Releases are made with 
 ## Controls
 
 WASD move, mouse aim, left click fire, right click use the selected gear, R reload, wheel or 1-9 and 0 change gun, B shop,
-F switch gear, Q pick up, C survivors (title), hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
+F switch gear, Q pick up, C survivors (title), hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen (the game opens fullscreen), M mute.
 
 ## Technical
 
