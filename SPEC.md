@@ -130,12 +130,12 @@ starts again; run from source it opens the release page. Releases are made with 
   arrows and Enter do the same. Ammo packs have no limit, gun upgrades go from 1 to 5 stars (each
   adds 25% damage). Refused purchases say why. Pistol ammo is unlimited. "Repair all" puts every
   barricade back to full.
-- Throwables and wire (G uses the selected one, F switches, 5 of each at most). Frag grenade (3 s
+- Throwables and wire (right click uses the selected one, F switches, 5 of each at most). Frag grenade (3 s
   fuse), cluster grenade (six bomblets), land mine (flyers pass over), molotov (fire for 10 s),
-  barbed wire: laid at your feet, hurts zombies crossing it, stays until X picks it up to lay it
+  barbed wire: laid at your feet, hurts zombies crossing it, stays until Q picks it up to lay it
   elsewhere. Laid wire counts toward its limit. Flyers pass over fire and wire.
-- Barricades can also be bought ($200): G nails one two tiles wide ahead of you, toward the mouse.
-  E repairs it and X takes it back once it is whole. The map's own barricades cannot be taken.
+- Barricades can also be bought ($200): right click nails one two tiles wide ahead of you, toward the mouse.
+  E repairs it and Q takes it back once it is whole. The map's own barricades cannot be taken.
 - The gear bag (3 levels) lets you carry 2 more of each grenade, mine, wire and barricade per level.
 - Health comes back slowly: 1.5 a second after 12 s unhurt, and a new wave gives back a quarter
   (the fallen get up with half). Supplies on the ground glow, green for health and gold for ammo.
@@ -161,8 +161,8 @@ starts again; run from source it opens the release page. Releases are made with 
 
 ## Controls
 
-WASD move, mouse aim, left click fire, right click reload, wheel or 1-9 and 0 change gun, B shop,
-G throw or lay, F switch throwable, X pick up wire, C survivors (title), hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
+WASD move, mouse aim, left click fire, right click use the selected gear, R reload, wheel or 1-9 and 0 change gun, B shop,
+F switch gear, Q pick up, C survivors (title), hold E repair, Space start next wave, Esc pause (Q twice to quit), F11 fullscreen, M mute.
 
 ## Technical
 

@@ -516,8 +516,8 @@ def draw_prompt(screen: pygame.Surface, world: World, camera: Camera) -> None:
     mine = world.barricade_near()
     if world.wire_near() or mine:
         under = camera.on_screen(world.player.pos) + Vector2(0, 104)
-        note = "X: pick up barbed wire" if world.wire_near() else "X: take the barricade back" \
-            if mine.hp >= config.BARRICADE_HP else "Repair it fully, then X takes it back"
+        note = "Q: pick up barbed wire" if world.wire_near() else "Q: take the barricade back" \
+            if mine.hp >= config.BARRICADE_HP else "Repair it fully, then Q takes it back"
         draw_text(screen, note, 28, (under.x, under.y))
     target = world.repair_target()
     if target:

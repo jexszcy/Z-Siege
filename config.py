@@ -30,7 +30,6 @@ SCOPE_STEP = 0.07  # extra view per scope star
 SNIPER_VIEW = 0.2  # extra view while the sniper rifle is in hand
 VIEW_MAX = 1.0 + SCOPE_STEP * 5 + SNIPER_VIEW
 ACCURACY_STEP = 0.1  # less spread per stabiliser star
-MAGAZINE_STEP = 0.15  # more rounds per magazine star
 MAX_STARS = 5
 STAR_DAMAGE = 0.25  # extra damage per star above the first, so 5 stars doubles it
 

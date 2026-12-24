@@ -51,7 +51,7 @@ class Player:
         """Fit the stabiliser and magazines to every gun carried."""
         for gun in self.guns:
             gun.spread_scale = 1 - config.ACCURACY_STEP * self.levels.get("accuracy", 0)
-            gun.mag_scale = 1 + config.MAGAZINE_STEP * self.levels.get("magazine", 0)
+            gun.mag_level = self.levels.get("magazine", 0)
 
     @property
     def gun(self) -> Gun:

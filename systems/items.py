@@ -27,7 +27,7 @@ ITEMS = (
     Item("pouch", "Gear bag", "Carry 2 more of each grenade, mine, wire and barricade", (500, 900, 1400), True),
     Item("scope", "Scope", "See 7% farther per star. Stacks with the sniper rifle.", (400, 800, 1300, 1900, 2600), True),
     Item("accuracy", "Stabiliser", "10% tighter spread per star, every gun", (400, 700, 1100, 1600, 2200), True),
-    Item("magazine", "Drum mag", "15% more rounds per star, every gun", (500, 900, 1400, 2000, 2800), True),
+    Item("magazine", "Drum mag", "Bigger magazines for every gun, by a different amount each", (500, 900, 1400, 2000, 2800), True),
     Item("fixall", "Repair all", "Every barricade on the map back to full", (500,)),
 )
 BY_KEY = {item.key: item for item in ITEMS}

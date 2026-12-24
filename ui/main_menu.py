@@ -20,8 +20,8 @@ from ui.world_view import walk_rate, zombie_art
 from utils.resource_paths import resource
 
 HELP = (
-    "W A S D: move        Mouse: aim        Left click: fire        Right click: reload",
-    "Wheel / 1-9: gun   B: shop   G: throw or lay   F: switch   X: pick up   E: repair   Space: wave",
+    "W A S D: move     Mouse: aim     Left click: fire     Right click: throw or lay     R: reload",
+    "Wheel / 1-9: gun    B: shop    F: switch gear    Q: pick up    E: repair    Space: wave",
 )
 SURVIVORS = pygame.Rect(config.WIDTH - 296, 22, 276, 44)
 COOP = pygame.Rect(20, 22, 200, 44)

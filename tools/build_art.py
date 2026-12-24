@@ -54,7 +54,7 @@ PLAYER_SCALE = 0.265  # makes a survivor as big as a walker
 SHOULDERS = 84  # screen px across a survivor's shoulders in the animation sheets
 # Flow drew some poses smaller than others: one correction per gun, from the width of the heads
 GUN_SIZE = {"pistol": 1.05, "duals": 0.96, "deagle": 0.95, "magnum": 0.97, "smg": 1.03, "shotgun": 0.99,
-            "jack_shotgun": 1.04, "rifle": 1.09, "sniper": 1.1, "flamethrower": 1.06, "rpg": 1.07}
+            "jack_shotgun": 1.04, "rifle": 1.09, "lmg": 1.09, "sniper": 1.1, "flamethrower": 1.06, "rpg": 1.07}
 # sheets with a few bad frames (turned away, arms lost): the ones worth keeping
 USE = {"forest_runner_walk": (0, 1, 2, 3, 6, 7, 8, 9, 10, 11),
        "forest_bloater_walk": range(11), "forest_tanker_walk": range(8),
@@ -280,21 +280,27 @@ def posed(frames: list) -> list:
     return out
 
 
+BORROWS = {"lmg": "rifle"}  # guns added after the first paintings
+
+
 def old_poses() -> dict:
     """survivor -> a (sprite, anchor) per gun, from the first paintings of every gun pose."""
     survivors, torsos, scale = {}, [], PLAYER_SCALE * ZOOM
     for character in ROSTER:  # the plain survivor comes first and sets the anchors
         art = keyed(RAW / f"chars_{character.key}.jpg")
         unit = 2064 / art.width  # Flow draws it smaller than the reference
-        boxes = blobs(art, len(WEAPONS))
+        painted = [w for w in WEAPONS if w.key not in BORROWS]
+        boxes = blobs(art, len(painted))
         if not torsos:
-            for spec, (left, top, _, bottom) in zip(WEAPONS, boxes):
+            for spec, (left, top, _, bottom) in zip(painted, boxes):
                 x, y = TORSO.get(spec.key, (BACK, (bottom - top) * unit / 2))
                 torsos.append((left * unit + x, top * unit + y))
         survivors[character.key] = [
             (shrink(art.crop(box), scale * unit * size),
              ((at[0] - box[0] * unit) * scale * size + 2, (at[1] - box[1] * unit) * scale * size + 2))
-            for box, at, size in zip(boxes, torsos, (GUN_SIZE[w.key] for w in WEAPONS))]
+            for box, at, size in zip(boxes, torsos, (GUN_SIZE[w.key] for w in painted))]
+        for spec in WEAPONS[len(painted):]:  # its own walk and reload sheets replace this once painted
+            survivors[character.key].append(survivors[character.key][[w.key for w in painted].index(BORROWS[spec.key])])
     return survivors
 
 
@@ -580,6 +586,14 @@ def build_icons() -> None:
 def build_extra_icons() -> None:
     """The barricade and gear bag cards. Until painted they borrow a picture the game already has."""
     folder, painted = ASSETS / "icons", painted_or("icons_extra")
+    gun = painted_or("icons_lmg")
+    if gun.exists():
+        art = keyed(gun)
+        picture = art.crop(blobs(art, 1)[0])
+        picture.thumbnail((360, 240), Image.Resampling.LANCZOS)
+        picture.save(folder / "lmg.png")
+    else:
+        Image.open(folder / "rifle.png").save(folder / "lmg.png")
     if painted.exists():
         art = keyed(painted)
         for name, box in zip(("barricade", "pouch"), sorted(blobs(art, 2))):

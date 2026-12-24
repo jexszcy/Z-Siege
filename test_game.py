@@ -746,8 +746,11 @@ def test_scene_input() -> None:
     send(scene, pygame.MOUSEBUTTONUP, button=1, pos=(900, 360))
     assert gun.rounds == 14, "left click fires"
     assert scene.world.player.flash > 0, "and shows a muzzle flash"
+    send(scene, pygame.KEYDOWN, key=pygame.K_r)
+    assert gun.reloading, "R reloads"
+    scene.world.player.throwables["frag"], scene.world.player.throw_kind = 1, "frag"
     send(scene, pygame.MOUSEBUTTONDOWN, button=3, pos=(900, 360))
-    assert gun.reloading, "right click reloads"
+    assert not scene.world.player.throwables["frag"], "right click throws"
 
     scene.world.money = 5000
     send(scene, pygame.KEYDOWN, key=pygame.K_b)
@@ -856,13 +859,13 @@ def test_equipment() -> None:
         assert not world.buy_item(key), "five stars is the most"
     assert abs(player.view - 1.35) < 1e-9
     gun = player.gun
-    assert gun.spread_scale == 0.5 and gun.mag == 26  # 15 * 1.75
+    assert gun.spread_scale == 0.5 and gun.mag == 25  # 15 + 5 * 2
     gun.rounds = 0
     assert gun.start_reload()
     tick(gun, gun.reload_total + 0.1)
-    assert gun.rounds == 26, "the bigger magazine fills"
+    assert gun.rounds == 25, "the bigger magazine fills"
     assert world.buy_gun(SNIPER), "a gun bought later gets the same fittings"
-    assert player.gun.spread_scale == 0.5 and player.gun.mag == 9
+    assert player.gun.spread_scale == 0.5 and player.gun.mag == 10  # 5 + 5 * 1
     assert abs(player.view - config.VIEW_MAX) < 1e-9, "the sniper's own scope adds to it"
     world.switch(-1)
     assert abs(player.view - 1.35) < 1e-9, "only while it is in hand"
@@ -980,6 +983,22 @@ def test_bought_barricades_and_gear_bag() -> None:
     assert world.buy_item("pouch")
     assert world.buy_throwable("barricade") and world.buy_throwable("barricade")
     assert not world.buy_throwable("barricade") and world.owned_count("barricade") == throwables.CARRY_MAX + 2
+
+
+def test_magazines_grow_per_gun() -> None:
+    sizes = {}
+    for spec in WEAPONS:
+        gun = Gun(spec)
+        sizes[spec.key] = [gun.mag]
+        for gun.mag_level in range(1, 6):
+            sizes[spec.key].append(gun.mag)
+    assert sizes["lmg"] == [100, 150, 200, 250, 300, 350]
+    assert sizes["pistol"] == [15, 17, 19, 21, 23, 25]
+    assert sizes["rpg"] == [1] * 6
+    world = new_world()
+    world.money = 100_000
+    assert world.buy_item("magazine") and world.buy_gun([w.key for w in WEAPONS].index("lmg"))
+    assert world.player.gun.mag == 150, "a gun bought later gets the bigger magazine too"
 
 
 def test_less_free_health() -> None:

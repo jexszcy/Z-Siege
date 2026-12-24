@@ -23,9 +23,9 @@ THROWABLES = (
     Throwable("mine", "Land mine", 250, "Set at your feet. Goes off when a zombie walks on it. Flyers pass over.",
               450, 105, short="Mine"),
     Throwable("molotov", "Molotov cocktail", 300, "Shatters into a fire that burns for 10 seconds.", 70, 85, short="Molotov"),
-    Throwable("wire", "Barbed wire", 350, "Laid at your feet. Zombies bleed while crossing it. X picks it up.", 40, 42,
+    Throwable("wire", "Barbed wire", 350, "Laid at your feet. Zombies bleed while crossing it. Q picks it up.", 40, 42,
               short="Wire"),
-    Throwable("barricade", "Barricade", 200, "Nailed up ahead of you, toward the mouse. E repairs it, X takes it back.",
+    Throwable("barricade", "Barricade", 200, "Nailed up ahead of you, toward the mouse. E repairs it, Q takes it back.",
               0, 0, short="Barricade"),
 )
 BY_KEY = {t.key: t for t in THROWABLES}

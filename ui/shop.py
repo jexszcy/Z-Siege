@@ -27,6 +27,7 @@ GUN_NOTES = {
     "shotgun": "Eight pellets. Brutal up close, weak far away.",
     "jack_shotgun": "Automatic shotgun. Hold the trigger and clear a doorway.",
     "rifle": "Hard-hitting automatic that passes through one body.",
+    "lmg": "A belt of 100 rounds. Slow to reload, hard to stop.",
     "sniper": "Laser guide. The round goes through every zombie in line.",
     "flamethrower": "Short range. Sets a whole crowd on fire.",
     "rpg": "One rocket, one explosion. Wipes out groups.",
@@ -184,7 +185,7 @@ class ShopView:
     def draw(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         shade(screen, 205, (10, 8, 6))
         self._header(screen, mouse)
-        for label, y in (("Weapons", 96), ("Gear   (G uses, F switches, X picks up wire and your barricades)", 464), ("Supplies and upgrades", 556)):
+        for label, y in (("Weapons", 96), ("Gear   (right click uses, F switches, Q picks up wire and your barricades)", 464), ("Supplies and upgrades", 556)):
             draw_text(screen, label, 22, (24, y), DIM, "midleft")
         for i, spec in enumerate(WEAPONS):
             if spec.reserve is None:

@@ -70,6 +70,7 @@ SOUNDS = {
     "smg": lambda: gunshot(0.12, 260, 0.45),
     "shotgun": lambda: gunshot(0.4, 130, 0.75),
     "rifle": lambda: gunshot(0.2, 180, 0.6),
+    "lmg": lambda: gunshot(0.24, 140, 0.7),
     "sniper": lambda: gunshot(0.55, 110, 0.8),
     "jack_shotgun": lambda: gunshot(0.26, 140, 0.7),
     "flamethrower": lambda: noise(0.16, 0.22, 1.5, 0.86),

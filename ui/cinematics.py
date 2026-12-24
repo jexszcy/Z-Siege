@@ -64,7 +64,7 @@ def draw_briefing(screen: pygame.Surface, world, note: str) -> None:
             draw_text(screen, line, 25, (MIDDLE, y), BONE)
             y += 28
         y += 10
-    draw_text(screen, "W A S D move   ·   mouse aim and fire   ·   B shop   ·   G throw", 21, (MIDDLE, 562), DIM)
+    draw_text(screen, "W A S D move   ·   mouse aim and fire   ·   R reload   ·   right click throw   ·   B shop", 21, (MIDDLE, 562), DIM)
     draw_text(screen, note, 30, (MIDDLE, 596), SICK)
 
 

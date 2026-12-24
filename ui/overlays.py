@@ -17,4 +17,4 @@ def draw_pause(screen: pygame.Surface, mouse: tuple, quit_armed: bool, title: st
     button(screen, RESUME, "Resume  (Esc)", "primary", mouse)
     button(screen, QUIT, "Click again to end this run" if quit_armed else "Quit to title  (Q)",
            "danger" if quit_armed else "plain", mouse)
-    draw_text(screen, "1-9/wheel: guns.  G: use.  F: switch.  X: pick up.  E: repair.", 21, (MIDDLE, 474), DIM)
+    draw_text(screen, "1-9/wheel: guns.  R: reload.  Right click: use.  F: switch.  Q: pick up.  E: repair.", 21, (MIDDLE, 474), DIM)

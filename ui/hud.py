@@ -72,7 +72,7 @@ def _gun(screen: pygame.Surface, world: World) -> None:
     elif gun.rounds == 0 and gun.reserve == 0:
         draw_text(screen, "Out of ammo: B to buy", 21, (GUN.right - 16, GUN.y + 90), ALERT, "midright")
     elif low:
-        draw_text(screen, "Right click to reload", 19, (GUN.right - 16, GUN.y + 90), AMBER, "midright")
+        draw_text(screen, "R to reload", 19, (GUN.right - 16, GUN.y + 90), AMBER, "midright")
 
 
 def _slots(screen: pygame.Surface, world: World) -> None:
@@ -98,7 +98,7 @@ def _throwable(screen: pygame.Surface, world: World) -> None:
     screen.blit(picture, picture.get_rect(center=(rect.x + 34, rect.centery)))
     draw_text(screen, f"{throwables.BY_KEY[player.throw_kind].name}  x{count}", 22, (rect.x + 66, rect.y + 18),
               BONE, "midleft")
-    draw_text(screen, "G use    F switch", 19, (rect.x + 66, rect.y + 40), DIM, "midleft")
+    draw_text(screen, "R-click use  F switch", 19, (rect.x + 66, rect.y + 40), DIM, "midleft")
 
 
 def _boss_bar(screen: pygame.Surface, world: World) -> None:

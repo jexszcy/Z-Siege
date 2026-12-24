@@ -22,7 +22,7 @@ from ui.widgets import shade
 from ui.world_view import draw_prompt, draw_world, preload, zombie_art
 
 SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, "shotgun": 7.0, "sniper": 8.0,
-         "rifle": 3.0, "explode": 8.0, "slam": 10.0, "roar": 6.0, "hurt": 4.0}
+         "rifle": 3.0, "lmg": 3.0, "explode": 8.0, "slam": 10.0, "roar": 6.0, "hurt": 4.0}
 
 
 class PlayScene(Scene):
@@ -149,12 +149,11 @@ class PlayScene(Scene):
                 self._quit()
         elif key == pygame.K_SPACE:
             self.act("skip_break")
-        elif key == pygame.K_g:
-            aim = Camera(self._eye().pos, view=self.view).to_world(self.mouse)
-            self.act("throw", [aim.x, aim.y])
+        elif key == pygame.K_r:
+            self.act("reload")
         elif key == pygame.K_f:
             self.act("cycle_throwable")
-        elif key == pygame.K_x:
+        elif key == pygame.K_q:
             self.act("pick_up")
         else:
             slot = 9 if key == pygame.K_0 else key - pygame.K_1
@@ -182,7 +181,8 @@ class PlayScene(Scene):
         elif left:
             self.fire_pressed = self.fire_held = True
         elif event.button == 3:
-            self.act("reload")
+            aim = Camera(self._eye().pos, view=self.view).to_world(self.mouse)
+            self.act("throw", [aim.x, aim.y])
 
     def _controls(self) -> Controls:
         keys = pygame.key.get_pressed()
