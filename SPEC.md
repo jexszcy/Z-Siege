@@ -1,4 +1,4 @@
-# Guntroller
+# Z-Siege
 
 Top-down 2D zombie survival for Windows. Plays offline alone or online with friends, CPU only. Replaces the earlier tower defense
 spec (see git history), which was not the intended game.
@@ -47,7 +47,7 @@ offices inside the compound.
 
     .\.venv\Scripts\python.exe main.py          # play
     .\.venv\Scripts\python.exe test_game.py     # tests
-    .\build.ps1                                 # dist\Guntroller\Guntroller.exe
+    .\build.ps1                                 # dist\Z-Siege\Z-Siege.exe
 
 Pictures were generated with Google Flow and are kept in `art/raw/`; `tools/build_art.py` cuts them
 into game assets; `tools/draw_art.py` draws the few that were not generated (fire, grave, skeleton, the
@@ -144,7 +144,7 @@ starts again; run from source it opens the release page. Releases are made with 
   its own tricks (ground slam, leap, volleys, poison pools, blink, healing). At 35% health it enrages:
   faster, harder, tricks come more often. Data: `systems/bosses.py`.
 - Dog tags: each cleared wave gives 10 + 2 x wave, boss waves 100 more. They buy survivors, saved in
-  `%APPDATA%\Guntroller\save.json`. Press C on the title screen.
+  `%APPDATA%\Z-Siege\save.json`. Press C on the title screen.
 
   | Survivor | Price | Traits |
   |---|---|---|

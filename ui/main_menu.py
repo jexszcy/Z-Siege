@@ -139,7 +139,9 @@ class TitleScene(Scene):
         pygame.mouse.set_visible(True)
         screen.fill(INK)
         middle = config.WIDTH // 2
-        draw_text(screen, config.TITLE.upper(), 112, (middle, 92), (222, 76, 60), face="title")
+        name = draw_text(screen, config.TITLE.upper(), 112, (middle, 92), (222, 76, 60), face="title")
+        logo = assets.icon("app", 128, 128)
+        screen.blit(logo, logo.get_rect(midright=(name.left - 24, 92)))
         draw_text(screen, "Choose where to survive: click a place, or arrows and Enter", 28, (middle, 176), DIM)
         mouse = pygame.mouse.get_pos()
         button(screen, COOP, "Co-op  (O)", "plain", mouse)

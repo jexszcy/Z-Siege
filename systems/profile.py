@@ -17,10 +17,22 @@ def clean_name(text: object) -> str:
     return " ".join(kept.split())[:NAME_LENGTH].strip()
 
 
+def home() -> Path:
+    """Where the game keeps its files. The folder it had under its old name moves across once."""
+    root = Path(os.environ.get("APPDATA") or Path.home())
+    new, old = root / "Z-Siege", root / "Guntroller"
+    if old.is_dir() and not new.exists():
+        try:
+            old.rename(new)
+        except OSError:  # in use: carry on where the saves are, try again next time
+            return old
+    return new
+
+
 def path() -> Path:
-    if override := os.environ.get("GUNTROLLER_SAVE"):
+    if override := os.environ.get("ZSIEGE_SAVE"):
         return Path(override)
-    return Path(os.environ.get("APPDATA") or Path.home()) / "Guntroller" / "save.json"
+    return home() / "save.json"
 
 
 @dataclass

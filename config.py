@@ -1,6 +1,6 @@
 """Game settings. Tune here. Weapon stats: systems/weapons.py. Zombie stats: entities/zombie.py."""
 
-TITLE = "Guntroller"
+TITLE = "Z-Siege"
 WIDTH, HEIGHT = 1280, 720
 FPS = 60
 MAX_DT = 0.05  # seconds; a stalled window must not teleport zombies

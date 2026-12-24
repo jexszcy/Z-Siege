@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-os.environ["GUNTROLLER_SAVE"] = str(Path(tempfile.mkdtemp()) / "save.json")  # never the real progress
+os.environ["ZSIEGE_SAVE"] = str(Path(tempfile.mkdtemp()) / "save.json")  # never the real progress
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
 
@@ -1097,7 +1097,7 @@ def test_survivors_and_save() -> None:
     assert bomber.player.throwables == {"frag": 2, "cluster": 1, "mine": 2}
     assert World(GameMap("forest", seed=1), seed=1, character="marksman").player.gun.spec.key == "sniper"
 
-    Path(os.environ["GUNTROLLER_SAVE"]).write_text("{not json")
+    Path(os.environ["ZSIEGE_SAVE"]).write_text("{not json")
     profile = Profile.load()
     assert profile.tags == 0 and profile.chosen == "survivor"
     gunslinger = by_key["gunslinger"]
@@ -1133,7 +1133,7 @@ def test_survivors_and_save() -> None:
 def release(tag: str, repo: str = "o/g") -> dict:
     ours = f"https://github.com/{repo}/releases"
     return {"tag_name": tag, "html_url": f"{ours}/tag/{tag}", "body": "- more zombies",
-            "assets": [{"browser_download_url": f"{ours}/download/{tag}/Guntroller-{tag}.zip"}]}
+            "assets": [{"browser_download_url": f"{ours}/download/{tag}/Z-Siege-{tag}.zip"}]}
 
 
 def test_update_check() -> None:
@@ -1165,9 +1165,9 @@ def test_update_prompt() -> None:
 def test_update_package() -> None:
     folder = Path(tempfile.mkdtemp())
     with zipfile.ZipFile(folder / "update.zip", "w") as zipped:
-        zipped.writestr("Guntroller/Guntroller.exe", "new")
+        zipped.writestr("Z-Siege/Z-Siege.exe", "new")
     new = updates.stage(folder / "update.zip")
-    assert (new / "Guntroller.exe").read_text() == "new"
+    assert (new / "Z-Siege.exe").read_text() == "new"
     assert "o''brien" in updates.swap_command(new, folder / "o'brien", 1), "quotes are escaped"
 
 
@@ -1667,7 +1667,7 @@ def test_names() -> None:
 def test_zerotier_addresses_and_setup() -> None:
     assert zerotier.NETWORK == "ffba08ba08000000" and len(zerotier.NETWORK) == 16
     assert zerotier.host_address("89e92ceee5") == "fcf7:ba08:ba89:e92c:eee5::1"
-    script = zerotier.setup_script(Path("C:/Users/O'Brien/zerotier.token"), Path("C:/Games/My Game/Guntroller.exe"))
+    script = zerotier.setup_script(Path("C:/Users/O'Brien/zerotier.token"), Path("C:/Games/My Game/Z-Siege.exe"))
     assert '"' not in script, "it travels inside double quotes"
     assert "O''Brien" in script and "-Program 'C:" in script and "Get-AuthenticodeSignature" in script
     calls = []

@@ -3,6 +3,7 @@ import pygame
 import config
 from engine import audio
 from systems import updates
+from utils.resource_paths import resource
 from engine.scene_manager import SceneManager
 from ui.main_menu import TitleScene
 
@@ -11,6 +12,7 @@ class Game:
     def __init__(self) -> None:
         pygame.mixer.pre_init(22050, -16, 1, 512)  # small buffer so shots are not late
         pygame.init()
+        pygame.display.set_icon(pygame.image.load(resource("icons", "app.png")))  # before the window opens
         # SCALED keeps the logical resolution and remaps mouse coordinates for us.
         self.screen = pygame.display.set_mode(
             (config.WIDTH, config.HEIGHT), pygame.SCALED | pygame.RESIZABLE

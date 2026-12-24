@@ -34,7 +34,7 @@ The shop pauses the game. The HUD is read at a glance during combat.
 
 ## Brand Commitments
 
-Name "Guntroller". Painted horror art with bold dark outlines (assets made with Google Flow).
+Name "Z-Siege". Painted horror art with bold dark outlines (assets made with Google Flow).
 
 ## Evidence on Hand
 

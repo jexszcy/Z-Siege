@@ -43,7 +43,7 @@ def newer(release: dict, repo: str, current: str = version.VERSION) -> Update | 
 
 
 def _open(url: str):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Guntroller"}), timeout=15)
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Z-Siege"}), timeout=15)
 
 
 def can_install(update: Update) -> bool:
@@ -56,8 +56,8 @@ def stage(archive: Path) -> Path:
     folder = archive.parent / "new"
     with zipfile.ZipFile(archive) as zipped:
         zipped.extractall(folder)
-    new = folder / "Guntroller"
-    if not (new / "Guntroller.exe").is_file():
+    new = folder / "Z-Siege"
+    if not (new / "Z-Siege.exe").is_file():
         raise ValueError("the release zip holds no game")
     return new
 
@@ -69,7 +69,10 @@ def swap_command(new: Path, app: Path, pid: int) -> str:
 
     return (f"Wait-Process -Id {pid} -ErrorAction SilentlyContinue; "
             f"Copy-Item -Path (Join-Path {quoted(new)} '*') -Destination {quoted(app)} -Recurse -Force; "
-            f"Start-Process {quoted(app / 'Guntroller.exe')}")
+            # an install from before the rename still has shortcuts to the old exe name
+            f"if (Test-Path {quoted(app / 'Guntroller.exe')}) "
+            f"{{ Copy-Item {quoted(app / 'Z-Siege.exe')} {quoted(app / 'Guntroller.exe')} -Force }}; "
+            f"Start-Process {quoted(app / 'Z-Siege.exe')}")
 
 
 class Updater:
@@ -119,7 +122,7 @@ class Updater:
 
     def _install(self) -> None:
         try:
-            archive = Path(tempfile.mkdtemp(prefix="guntroller-update-")) / "update.zip"
+            archive = Path(tempfile.mkdtemp(prefix="z-siege-update-")) / "update.zip"
             with _open(self.offer.download) as reply, archive.open("wb") as out:
                 total = int(reply.headers.get("Content-Length") or 0)
                 while chunk := reply.read(65_536):

@@ -1,9 +1,9 @@
-# Guntroller
+# Z-Siege
 
 Top-down 2D zombie survival for Windows. Design: `SPEC.md`.
 
     .\.venv\Scripts\python.exe test_game.py     # tests
-    .\build.ps1                                 # dist\Guntroller\Guntroller.exe
+    .\build.ps1                                 # dist\Z-Siege\Z-Siege.exe
 
 ## Point of view (art)
 
@@ -72,6 +72,9 @@ Player actions go through `World.act`. `test_coop_is_deterministic` guards this.
 
 Versions are MAJOR.MINOR.PATCH: patch for fixes, minor for features, major when saves break. The
 first release is v1.0.0. The bump happens once per release, not per feature or per commit.
+
+**The old name:** the game was Guntroller. `release.ps1` also publishes each release to
+`jexszcy/guntroller`, which v1.0.0 installs still ask. Do not delete that repository or that step.
 
 **First time, when the GitHub repository exists:** set `REPO = "owner/name"` in `version.py` (on a
 feature branch), add the remote, push `main` and `staging`. The repository's releases must be public,

@@ -19,11 +19,12 @@ from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
+from systems.profile import home
 from systems.coop import PORT
 
 NETWORK = f"ff{PORT:04x}{PORT:04x}000000"
 INSTALLER = "https://download.zerotier.com/dist/ZeroTier%20One.msi"
-RULE = "Guntroller co-op"
+RULE = "Z-Siege co-op"
 _membership = threading.Lock()
 _direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the token never goes to a proxy
 
@@ -38,7 +39,7 @@ def host_address(node: str) -> str:
 
 def user_token() -> Path:
     """Our copy of the key to the local ZeroTier service, made by the set-up."""
-    return Path(os.environ.get("APPDATA") or Path.home()) / "Guntroller" / "zerotier.token"
+    return home() / "zerotier.token"
 
 
 def _service_folder() -> Path:
@@ -114,8 +115,8 @@ def installed() -> bool:
 
 def download(cancel: threading.Event, progress: Callable[[float], None] = lambda fraction: None) -> Path:
     """Fetch ZeroTier's installer. Its signature is checked by the set-up, with administrator rights."""
-    target = Path(tempfile.mkdtemp(prefix="guntroller-zerotier-")) / "zerotier.msi"
-    request = urllib.request.Request(INSTALLER, headers={"User-Agent": "Guntroller"})
+    target = Path(tempfile.mkdtemp(prefix="z-siege-zerotier-")) / "zerotier.msi"
+    request = urllib.request.Request(INSTALLER, headers={"User-Agent": "Z-Siege"})
     with urllib.request.urlopen(request, timeout=15) as reply, target.open("wb") as out:
         total, got = int(reply.headers.get("Content-Length") or 0), 0
         while chunk := reply.read(65_536):

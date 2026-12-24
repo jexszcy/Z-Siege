@@ -632,6 +632,17 @@ def build_background(theme: str) -> None:
     ImageEnhance.Brightness(art).enhance(0.82).save(ASSETS / "backgrounds" / f"{theme}.jpg", quality=90)
 
 
+def build_app_icon() -> None:
+    """The painted logo, its white corners cut away: the window's icon and the exe's."""
+    art = Image.open(RAW / "app_logo.jpg").convert("RGBA")
+    for corner in ((0, 0), (art.width - 1, 0), (0, art.height - 1), (art.width - 1, art.height - 1)):
+        ImageDraw.floodfill(art, corner, (0, 0, 0, 0), thresh=60)
+    art = art.crop(art.getbbox())
+    art.resize((256, 256), Image.Resampling.LANCZOS).save(ASSETS / "icons" / "app.png")
+    art.resize((256, 256), Image.Resampling.LANCZOS).save(
+        ASSETS / "icons" / "app.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+
+
 def main() -> None:
     for folder in ("sprites", "tiles", "props", "backgrounds"):
         (ASSETS / folder).mkdir(parents=True, exist_ok=True)
@@ -639,6 +650,7 @@ def main() -> None:
     build_planks()
     build_icons()
     build_extra_icons()
+    build_app_icon()
     build_quest()
     build_effect("grave", 4, 70)
     build_effect("fire", 5, 60)
