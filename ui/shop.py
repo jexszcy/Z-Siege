@@ -58,7 +58,7 @@ class Offer:
         if self.kind == "item":
             return pygame.Rect(24 + self.index % 6 * 144, 570 + self.index // 6 * 74, 140, 70)
         if self.kind == "throwable":
-            return pygame.Rect(24 + self.index * 172, 478, 168, 62)
+            return pygame.Rect(24 + self.index * 144, 478, 140, 62)
         x, y = 24 + self.index % 6 * 144, 108 + self.index // 6 * 174
         if self.kind == "ammo":
             return pygame.Rect(x, y + 136, 140, 32)
@@ -93,8 +93,9 @@ def quote(world: World, offer: Offer) -> Quote:
         verb = "Upgrade" if item.upgrade else "Buy"
     elif offer.kind == "throwable":
         thing = throwables.THROWABLES[offer.index]
-        if world.owned_count(thing.key) >= throwables.CARRY_MAX:
-            return Quote("Full", None, f"You can carry {throwables.CARRY_MAX}")
+        most = throwables.capacity(world.player)
+        if world.owned_count(thing.key) >= most:
+            return Quote("Full", None, f"You can carry {most}. The gear bag holds more.")
         price, verb = thing.price, "Buy"
     else:
         spec = WEAPONS[offer.index]
@@ -183,7 +184,7 @@ class ShopView:
     def draw(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         shade(screen, 205, (10, 8, 6))
         self._header(screen, mouse)
-        for label, y in (("Weapons", 96), ("Throwables and wire   (G uses, F switches, X picks wire up)", 464), ("Supplies and upgrades", 556)):
+        for label, y in (("Weapons", 96), ("Gear   (G uses, F switches, X picks up wire and your barricades)", 464), ("Supplies and upgrades", 556)):
             draw_text(screen, label, 22, (24, y), DIM, "midleft")
         for i, spec in enumerate(WEAPONS):
             if spec.reserve is None:
@@ -273,10 +274,10 @@ class ShopView:
     def _throwable_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         thing = throwables.THROWABLES[offer.index]
         have = self.world.player.throwables.get(thing.key, 0)
-        self._picture(screen, thing.key, (rect.x + 26, rect.centery), 40, 46)
-        draw_text(screen, thing.name, 18, (rect.x + 50, rect.y + 18), BONE, "midleft")
-        draw_text(screen, f"x{have}", 22, (rect.x + 50, rect.y + 44), SICK if have else DIM, "midleft")
-        self._price(screen, deal, (rect.right - 10, rect.y + 44), "midright")
+        self._picture(screen, thing.key, (rect.x + 24, rect.centery), 38, 44)
+        draw_text(screen, thing.short, 18, (rect.x + 46, rect.y + 18), BONE, "midleft")
+        draw_text(screen, f"x{have}", 22, (rect.x + 46, rect.y + 44), SICK if have else DIM, "midleft")
+        self._price(screen, deal, (rect.right - 8, rect.y + 44), "midright")
 
     def _item_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         item = items.ITEMS[offer.index]
@@ -304,7 +305,7 @@ class ShopView:
         elif offer.kind == "throwable":
             thing = throwables.THROWABLES[offer.index]
             name, picture = thing.name, thing.key
-            note = f"{thing.note} You own {self.world.owned_count(thing.key)} of {throwables.CARRY_MAX}."
+            note = f"{thing.note} You own {self.world.owned_count(thing.key)} of {throwables.capacity(player)}."
         else:
             spec = WEAPONS[offer.index]
             gun = player.owned(spec.name)

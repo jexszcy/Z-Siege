@@ -147,6 +147,7 @@ class World:
         state = (self.wave, self.kills, self.rng.getstate()[1][-4:], self.rng.getstate()[1][0],
                  [(p.pos.x, p.pos.y, p.hp, p.money) for p in self.players],
                  [(z.pos.x, z.pos.y, z.hp) for z in self.zombies],
+                 [(b.cells[0], b.hp) for b in self.barricades],
                  self.quest.state() if self.quest else ())
         return zlib.crc32(repr(state).encode())
 
@@ -207,7 +208,7 @@ class World:
 
     def buy_throwable(self, key: str) -> bool:
         spec, player = throwables.BY_KEY[key], self.player
-        if self.owned_count(key) >= throwables.CARRY_MAX or self.money < spec.price:
+        if self.owned_count(key) >= throwables.capacity(player) or self.money < spec.price:
             return False
         self.money -= spec.price
         if not player.throwables.get(player.throw_kind):
@@ -220,8 +221,9 @@ class World:
         return [t for t in self.thrown if t.kind == "wire"]
 
     def owned_count(self, key: str) -> int:
-        """In the bag, plus wire that is out on the ground and can be taken back."""
-        mine = sum(1 for t in self.laid() if t.owner is self.player) if key == "wire" else 0
+        """In the bag, plus wire and barricades that are set out and can be taken back."""
+        out = self.laid() if key == "wire" else self.barricades if key == "barricade" else []
+        mine = sum(1 for thing in out if thing.owner is self.player)
         return self.player.throwables.get(key, 0) + mine
 
     def wire_near(self) -> Thrown | None:
@@ -230,15 +232,56 @@ class World:
         return min(near, key=lambda t: t.pos.distance_to(self.player.pos), default=None)
 
     def pick_up(self) -> bool:
-        """Take the wire underfoot back, ready to lay somewhere else."""
+        """Take the wire underfoot, or a barricade you bought, back to set up somewhere else."""
         wire = self.wire_near()
         if not wire:
-            return False
+            return self._take_down()
         self.thrown.remove(wire)
         self.player.throwables["wire"] = self.player.throwables.get("wire", 0) + 1
         self.player.throw_kind = "wire"
         self.events.append("switch")
         return True
+
+    def barricade_near(self) -> Barricade | None:
+        """One of your own within reach."""
+        near = [b for b in self.barricades
+                if b.owner is self.player and b.distance_to(self.player.pos) <= config.REPAIR_REACH]
+        return min(near, key=lambda b: b.distance_to(self.player.pos), default=None)
+
+    def _take_down(self) -> bool:
+        barricade = self.barricade_near()
+        if not barricade:
+            return False
+        if barricade.hp < config.BARRICADE_HP:  # or picking it up would be a free repair
+            self.events.append("dry")
+            return False
+        self.barricades.remove(barricade)
+        for cell in barricade.cells:
+            del self.barricade_at[cell]
+        self._near_solid, self._field_timer = None, 0.0
+        for player in self.players:
+            if player.repairing is barricade:
+                player.repairing = None
+        self.player.throwables["barricade"] = self.player.throwables.get("barricade", 0) + 1
+        self.player.throw_kind = "barricade"
+        self.events.append("switch")
+        return True
+
+    def barricade_site(self, aim: Vector2) -> list[Cell] | None:
+        """Two tiles across the way just ahead of the player, or None where it cannot stand."""
+        toward = aim - self.player.pos
+        if not toward.length_squared():
+            return None
+        if abs(toward.x) > abs(toward.y):
+            ahead, across = Vector2(math.copysign(1, toward.x), 0), Vector2(0, 1)
+        else:
+            ahead, across = Vector2(0, math.copysign(1, toward.y)), Vector2(1, 0)
+        tile = self.map.tile
+        first = self.map.cell_of(self.player.pos + ahead * tile * 1.2 - across * tile / 2)
+        cells = [first, (first[0] + int(across.x), first[1] + int(across.y))]
+        free = all(0 <= x < self.map.cols and 0 <= y < self.map.rows and (x, y) not in self.map.walls
+                   and (x, y) not in self.barricade_at for x, y in cells)
+        return cells if free else None
 
     def cycle_throwable(self) -> None:
         """Move on to the next kind that is actually in the bag."""
@@ -261,8 +304,20 @@ class World:
         if key == "wire" and any(t.pos.distance_to(player.pos) < spec.radius for t in self.laid()):
             self.events.append("dry")  # one roll per spot, they do not stack
             return False
+        if key == "barricade":
+            cells = self.barricade_site(Vector2(aim))
+            if not cells:
+                self.events.append("dry")
+                return False
         player.throwables[key] -= 1
-        if key == "wire":
+        if key == "barricade":
+            barricade = Barricade(cells)
+            barricade.owner = player
+            self.barricades.append(barricade)
+            self.barricade_at.update({c: barricade for c in cells})
+            self._near_solid, self._field_timer = None, 0.0
+            self.events.append("wood_hit")
+        elif key == "wire":
             wire = Thrown(key, player.pos, player.pos, 0.0, 0.0)
             wire.owner = player
             self.thrown.append(wire)
@@ -374,8 +429,9 @@ class World:
                 self.wave_time = 0.0
                 self.boss_due = bosses.for_wave(self.wave)
                 for player in self.players:
-                    if not player.gone:  # every wave starts fresh, and gets the fallen back up
-                        player.hp = player.max_hp
+                    if not player.gone:  # every wave patches people up a little and restocks them
+                        player.hp = min(player.max_hp, player.hp + player.max_hp * config.WAVE_HEAL) \
+                            if player.hp > 0 else player.max_hp / 2
                         characters.restock(player.character, player)
                 self.events.append("wave")
             return
@@ -395,7 +451,7 @@ class World:
             for player in self.players:
                 player.money += waves.clear_bonus(self.wave)
                 if not player.gone and player.hp <= 0:
-                    player.hp = player.max_hp  # up again in time to shop
+                    player.hp = player.max_hp / 2  # up again in time to shop
             self.bolts.clear()
             self.events.append("buy")
             self.in_wave = False

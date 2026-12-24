@@ -16,6 +16,7 @@ class Barricade:
         self.rect = rects[0].unionall(rects[1:])
         self.hp = config.BARRICADE_HP
         self.alarm = 0.0  # seconds since the last hit still counts as under attack
+        self.owner = None  # the player who bought it; the map's own have none and cannot be taken
 
     @property
     def intact(self) -> bool:

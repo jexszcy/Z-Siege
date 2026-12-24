@@ -525,12 +525,12 @@ def still(world: World, seconds: float, **controls) -> None:
     run(world, seconds, **{"aim": world.player.pos + Vector2(500, 0), **controls})
 
 
-def test_wave_refills_health() -> None:
+def test_wave_patches_up() -> None:
     world = new_world()
     world.player.hp = 12
     world.break_left = 0
     world.update(DT, Controls())
-    assert world.in_wave and world.player.hp == world.player.max_hp
+    assert world.in_wave and world.player.hp < world.player.max_hp
     world.queue.clear()
     world.zombies.clear()
     money = world.money
@@ -950,6 +950,47 @@ def test_grenades() -> None:
     assert not world.pools and abs(burnt - 70 * throwables.FIRE_TIME) < 5, burnt
 
 
+def test_bought_barricades_and_gear_bag() -> None:
+    world = new_world()
+    world.money = 100_000
+    default = world.barricades[0]
+    world.player.pos.update(default.rect.center)
+    assert not world.pick_up() and default in world.barricades, "the map's own stay put"
+    open_ground(world)
+    assert world.buy_throwable("barricade")
+    world.player.throw_kind = "barricade"
+    before = len(world.barricades)
+    aim = world.player.pos + Vector2(200, 0)
+    assert world.throw(aim) and len(world.barricades) == before + 1
+    mine = world.barricades[-1]
+    cell = mine.cells[0]
+    centre = world.map.centre(cell)
+    assert world.blocked(centre, 16, world.player.pos), "zombies cannot walk through it"
+    assert not world.blocked(centre, 16, world.player.pos, planks=False), "players climb it"
+    mine.damage(40)
+    assert not world.pick_up() and mine in world.barricades, "repair first"
+    run(world, 3, repair=True)
+    assert mine.hp == config.BARRICADE_HP
+    assert world.pick_up() and mine not in world.barricades and cell not in world.barricade_at
+    assert not world.blocked(centre, 16, world.player.pos) and world.player.throwables["barricade"] == 1
+
+    for _ in range(throwables.CARRY_MAX - 1):
+        assert world.buy_throwable("barricade")
+    assert not world.buy_throwable("barricade")
+    assert world.buy_item("pouch")
+    assert world.buy_throwable("barricade") and world.buy_throwable("barricade")
+    assert not world.buy_throwable("barricade") and world.owned_count("barricade") == throwables.CARRY_MAX + 2
+
+
+def test_less_free_health() -> None:
+    world = new_world()
+    world.player.hp = 20
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert abs(world.player.hp - 20 - config.PLAYER_HP * config.WAVE_HEAL) < 0.1, "a wave no longer heals in full"
+    assert config.PLAYER_HP / config.REGEN_RATE > 60, "resting is slow"
+
+
 def test_wire_and_repair_all() -> None:
     world = new_world()
     world.money = 100_000
@@ -1142,7 +1183,7 @@ def test_coop_world() -> None:
     assert one.money < bag and one.throwables["frag"] and world.player is one
     world.break_left = 0.0
     world.update(DT, Controls(), Controls())
-    assert two.hp == two.max_hp, "the next wave gets the fallen back up"
+    assert two.hp >= two.max_hp / 2, "the next wave gets the fallen back up"
 
     world.leave(1)
     world.in_wave, world.break_left = False, 0.0

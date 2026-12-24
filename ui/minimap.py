@@ -83,7 +83,8 @@ class MiniMap:
 
         for pickup in world.pickups:
             here = self.point(pickup.pos)
-            screen.fill((255, 255, 255), (here.x - 2, here.y - 2, 4, 4))
+            colour = (90, 255, 140) if pickup.kind == "med" else (255, 205, 60)
+            screen.fill(colour, (here.x - 3, here.y - 3, 6, 6))
 
         if quest := world.quest:
             for item in quest.items:

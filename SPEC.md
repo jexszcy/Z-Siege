@@ -134,6 +134,11 @@ starts again; run from source it opens the release page. Releases are made with 
   fuse), cluster grenade (six bomblets), land mine (flyers pass over), molotov (fire for 10 s),
   barbed wire: laid at your feet, hurts zombies crossing it, stays until X picks it up to lay it
   elsewhere. Laid wire counts toward its limit. Flyers pass over fire and wire.
+- Barricades can also be bought ($200): G nails one two tiles wide ahead of you, toward the mouse.
+  E repairs it and X takes it back once it is whole. The map's own barricades cannot be taken.
+- The gear bag (3 levels) lets you carry 2 more of each grenade, mine, wire and barricade per level.
+- Health comes back slowly: 1.5 a second after 12 s unhurt, and a new wave gives back a quarter
+  (the fallen get up with half). Supplies on the ground glow, green for health and gold for ammo.
 - Every 10th wave ends with a boss: Patient Zero, The Sprinter, Goliath, Nightwing, The Plague, The
   Hydra, The Warlord, The Lich (10 to 80, then round again). Each calls a horde of its own kind and has
   its own tricks (ground slam, leap, volleys, poison pools, blink, healing). At 35% health it enrages:

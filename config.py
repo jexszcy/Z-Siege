@@ -19,8 +19,9 @@ THEMES = {
 PLAYER_SPEED = 170.0  # px/s
 PLAYER_RADIUS = 16.0
 PLAYER_HP = 100.0
-REGEN_DELAY = 8.0  # seconds without damage before health returns; a new wave refills it anyway
-REGEN_RATE = 4.0  # hp/s
+REGEN_DELAY = 12.0  # seconds without damage before health creeps back
+REGEN_RATE = 1.5  # hp/s
+WAVE_HEAL = 0.25  # share of full health a new wave gives back; the fallen get up with half
 START_MONEY = 0
 
 ARMOR_POINTS = 100.0

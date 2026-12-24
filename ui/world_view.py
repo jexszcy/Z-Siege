@@ -86,6 +86,35 @@ def _glow(radius: int) -> pygame.Surface:
     return surface
 
 
+GLOWS = {"med": (70, 255, 130), "ammo": (255, 205, 60)}  # what lies on the ground shines in its own colour
+PULSE = 8  # sizes a glow breathes through
+
+
+@cache
+def _beacon(kind: str, step: int) -> pygame.Surface:
+    """A halo to add onto the ground under a drop, with a bright rim."""
+    radius = 34 + step * 2
+    surface = pygame.Surface((radius * 2, radius * 2))
+    color = GLOWS[kind]
+    for r in range(radius, 0, -3):
+        k = 0.75 * (1 - r / radius) ** 0.8
+        pygame.draw.circle(surface, [int(c * k) for c in color], (radius, radius), r)
+    pygame.draw.circle(surface, [c * 3 // 5 for c in color], (radius, radius), radius - 9, 3)
+    return surface
+
+
+@cache
+def _drop(kind: str) -> pygame.Surface:
+    """The supply's picture with a light outline, so it reads on any floor."""
+    picture = assets.icon("ammo" if kind == "ammo" else "medkit", 50, 44)
+    rim = pygame.mask.from_surface(picture).to_surface(setcolor=(255, 255, 240, 255), unsetcolor=(0, 0, 0, 0))
+    surface = pygame.Surface((picture.get_width() + 6, picture.get_height() + 6), pygame.SRCALPHA)
+    for offset in ((0, 3), (6, 3), (3, 0), (3, 6), (1, 1), (5, 1), (1, 5), (5, 5)):
+        surface.blit(rim, offset)
+    surface.blit(picture, (3, 3))
+    return surface
+
+
 @cache
 def _aura(radius: int, rage: int) -> pygame.Surface:
     """Coloured light under an enraged zombie, meant to be added onto the scene."""
@@ -386,9 +415,10 @@ def _draw_pickups(screen: pygame.Surface, world: World, camera: Camera) -> None:
         if not camera.sees(pickup.pos) or (pickup.life < 5 and ticks // 150 % 2):
             continue  # blinks before it is gone
         pos = camera.to_screen(pickup.pos)
-        screen.blit(_glow(33), _glow(33).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
-        picture = assets.icon("ammo" if pickup.kind == "ammo" else "medkit", 42, 36)
-        screen.blit(picture, picture.get_rect(center=(pos.x, pos.y - 3 + math.sin(ticks / 220) * 3)))
+        halo = _beacon(pickup.kind, round((math.sin(ticks / 260) + 1) * (PULSE - 1) / 2))
+        screen.blit(halo, halo.get_rect(center=pos), special_flags=pygame.BLEND_ADD)
+        picture = _drop(pickup.kind)
+        screen.blit(picture, picture.get_rect(center=(pos.x, pos.y - 6 + math.sin(ticks / 220) * 5)))
 
 
 def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:
@@ -483,9 +513,12 @@ def _draw_barricade(screen: pygame.Surface, barricade: Barricade, index: int, ca
 
 
 def draw_prompt(screen: pygame.Surface, world: World, camera: Camera) -> None:
-    if world.wire_near():
+    mine = world.barricade_near()
+    if world.wire_near() or mine:
         under = camera.on_screen(world.player.pos) + Vector2(0, 104)
-        draw_text(screen, "X: pick up barbed wire", 28, (under.x, under.y))
+        note = "X: pick up barbed wire" if world.wire_near() else "X: take the barricade back" \
+            if mine.hp >= config.BARRICADE_HP else "Repair it fully, then X takes it back"
+        draw_text(screen, note, 28, (under.x, under.y))
     target = world.repair_target()
     if target:
         label = "Nailing planks..." if target is world.repairing else "Hold E to repair"

@@ -577,6 +577,20 @@ def build_icons() -> None:
             picture.save(folder / f"{name}.png")
 
 
+def build_extra_icons() -> None:
+    """The barricade and gear bag cards. Until painted they borrow a picture the game already has."""
+    folder, painted = ASSETS / "icons", painted_or("icons_extra")
+    if painted.exists():
+        art = keyed(painted)
+        for name, box in zip(("barricade", "pouch"), sorted(blobs(art, 2))):
+            picture = art.crop(box)
+            picture.thumbnail((360, 240), Image.Resampling.LANCZOS)
+            picture.save(folder / f"{name}.png")
+        return
+    Image.open(ASSETS / "sprites" / "plank_0.png").save(folder / "barricade.png")
+    Image.open(folder / "repair.png").save(folder / "pouch.png")
+
+
 def build_effect(name: str, count: int, longest: int) -> None:
     """A strip of animation frames in square cells, standing on a common floor. count: frames in the first painting."""
     crops = anim(name)
@@ -610,6 +624,7 @@ def main() -> None:
     build_players()
     build_planks()
     build_icons()
+    build_extra_icons()
     build_quest()
     build_effect("grave", 4, 70)
     build_effect("fire", 5, 60)
