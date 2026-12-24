@@ -61,6 +61,11 @@ map, everyone picks a survivor they own, and the creator starts.
 - Networking is ZeroTier, set up by the game on first use (download from zerotier.com, signature
   check, silent install, firewall rule, one permission prompt). Rooms use an ad-hoc ZeroTier network,
   so there is no account and no server to run. Code = host's ZeroTier node ID + a six letter secret.
+- A room is private unless its creator switches Public on. Public rooms are listed for everyone with
+  the same version under `z-siege/rooms/v1/` on a free public MQTT broker (`systems/rooms.py`): the
+  host's name, map, mode, player count and join code. A listing goes when the room closes, fills or
+  starts, or when the host drops off. Anyone can post to the broker, so listings are checked before
+  they are shown. If the broker is down the game says so and room codes still work.
 - Every network wait shows a turning loader and takes no input. After 60 s it is stopped and the
   player is back on the title screen. Installing ZeroTier is not cut off: it is local work, and
   stopping an installer halfway would break it.

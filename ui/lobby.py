@@ -10,7 +10,7 @@ from systems import coop, quests
 from systems.characters import BY_NAME, TRAITS
 from systems.quests import MODES
 from ui.roster import portrait
-from ui.widgets import (AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate, shade, wrap)
+from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate, shade, wrap)
 from utils.resource_paths import resource
 
 MIDDLE = config.WIDTH // 2
@@ -24,6 +24,7 @@ MAP_NEXT = pygame.Rect(MAP.right - 66, MAP.y + 14, 52, 42)
 MODE = pygame.Rect(MAP.x + 14, MAP.y + 250, MAP.width - 28, 38)
 GO = pygame.Rect(MIDDLE - 200, 508, 400, 56)  # Start for the host, Ready for everyone else
 RENAME = pygame.Rect(MIDDLE - 200, 576, 400, 44)
+PUBLIC = pygame.Rect(MAP.x, 52, MAP.width, 42)  # the host's: show the room to everyone
 
 
 @cache
@@ -88,6 +89,20 @@ def draw_lobby(screen: pygame.Surface, mouse: tuple, room: dict, code: str, host
     button(screen, RENAME, f"Your name: {room['names'][room['you']]}   (N to change)", "plain", mouse)
     if note:
         draw_text(screen, note, 22, (PLAYERS.centerx, GO.centery), DIM)
+
+
+def draw_public(screen: pygame.Surface, mouse: tuple, listing) -> None:
+    """listing: systems.rooms.Listing while the room is public."""
+    button(screen, PUBLIC, f"Public room: {'on' if listing else 'off'}  (P)", "plain", mouse)
+    if not listing:
+        note, colour = "Only people with your code can join", DIM
+    elif listing.online is None:
+        note, colour = "Putting your room on the list...", DIM
+    elif listing.online:
+        note, colour = "Strangers can join and may see your IP", AMBER
+    else:
+        note, colour = "Public list unreachable. Share your code.", ALERT
+    draw_text(screen, note, 20, (PUBLIC.centerx, PUBLIC.bottom + 20), colour)
 
 
 def draw_countdown(screen: pygame.Surface, seconds: int, hosting: bool) -> None:

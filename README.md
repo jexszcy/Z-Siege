@@ -15,6 +15,9 @@ Windows may warn about an unknown publisher, because the game is not code-signed
 
 Co-op uses [ZeroTier](https://www.zerotier.com/); the game offers to install it the first time.
 
+A room is private by default. **Public room** puts it on a list everyone can see, kept on the free
+public broker at broker.hivemq.com. Strangers who join may be able to see your IP address.
+
 ## Build from source
 
     python -m venv .venv
