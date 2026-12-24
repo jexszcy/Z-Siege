@@ -12,7 +12,7 @@ from engine.scene_manager import Scene
 from systems import coop, rooms, zerotier
 from systems.characters import ROSTER
 from systems.profile import NAME_LENGTH, Profile, clean_name
-from systems.quests import MODES
+from systems.quests import MODE_ORDER, MODES
 from systems.tasks import LIMIT, Task
 from ui import loader, lobby
 from ui.coop_scene import CoopPlayScene
@@ -211,7 +211,7 @@ class CoopScene(Scene):
 
     def _mode(self) -> None:
         if self.host:
-            self.host.mode = (self.host.mode + 1) % len(MODES)
+            self.host.mode = MODE_ORDER[(MODE_ORDER.index(self.host.mode) + 1) % len(MODE_ORDER)]
             self.host.announce()
 
     def _rename(self) -> None:

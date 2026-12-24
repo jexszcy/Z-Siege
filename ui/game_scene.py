@@ -9,7 +9,7 @@ import config
 from engine import asset_manager as assets, audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
-from systems import bosses, scores
+from systems import bosses, quests, scores
 from systems.profile import Profile
 from systems.world import Controls, World
 from ui import cinematics, loader, overlays
@@ -27,16 +27,17 @@ SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, 
 
 class PlayScene(Scene):
     def __init__(self, back: Callable[[], Scene], theme: str, world: World | None = None,
-                 level: int | None = None, briefing: bool = False) -> None:
+                 level: int | None = None, briefing: bool = False, difficulty: int = 0) -> None:
         self.back, self.theme, self.level = back, theme, level
         self.profile = Profile.load()
-        self.world = world or World(GameMap(theme, level=level), character=self.profile.chosen)
+        self.world = world or World(GameMap(theme, level=level), character=self.profile.chosen,
+                                    difficulty=difficulty)
         self.banked = 0  # this run's tags already saved
         for player in self.world.players:
             preload(theme, player.character.key)
         preload_quest(self.world)
-        if self.world.quest and theme == "warehouse":
-            for boss in bosses.BOSSES:
+        if quest := self.world.quest:
+            for boss in bosses.BOSSES if theme == "warehouse" else quest.lineup:
                 assets.sheet(*zombie_art(theme, boss.kind.name))
         self.minimap = MiniMap(self.world)
         self.mouse = Vector2(pygame.mouse.get_pos())
@@ -116,13 +117,13 @@ class PlayScene(Scene):
         self.recorded = True
         world = self.world
         self.best = scores.record(
-            name=self.profile.name, theme=self.theme, mode=world.quest.level + 1 if world.quest else 0,
+            name=self.profile.name, theme=self.theme, mode=quests.mode_of(bool(world.quest), world.quest.level if world.quest else world.difficulty),
             won=world.won, wave=world.wave, kills=world.kills, seconds=world.time, tags=world.tags,
             money=world.earned, players=len(world.players))
 
     def _restart(self) -> None:
         loader.flash("Building the map...")
-        self.next = PlayScene(self.back, self.theme, level=self.level)
+        self.next = PlayScene(self.back, self.theme, level=self.level, difficulty=self.world.difficulty)
 
     def _key(self, key: int) -> None:
         if self.world.over:

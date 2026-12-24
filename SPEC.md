@@ -33,6 +33,12 @@ every half minute or so, and nastier kinds once the job is 80 % done.
 | Graveyard | Find the gate of a maze. | few / some / all dead ends |
 | Warehouse | Bosses, in a compound about three times the survival size. | 1 then 1 / 2 then 2 / all eight, twice |
 
+Progress counts what is delivered and what is being carried (in the maze: how much of the map is
+uncovered, against what the shortest way uncovers). On contagious and deadly every tenth of it brings
+a horde and makes the dead faster and harder, until slow kinds come on as fast as walkers. Bosses join
+(not in the warehouse): peaceful one at 80%; contagious at 50% and 80%; deadly one early, one at 50%,
+two at 80%.
+
 Finishing pays 60 / 150 / 400 dog tags. In co-op a fallen player gets up after 20 s next to a team
 mate, and what they carried is put down where they fell. Called-up zombies (boss hordes,
 skeletons) pay a fifth of the usual and rarely drop supplies.
@@ -102,6 +108,8 @@ starts again; run from source it opens the release page. Releases are made with 
 - Every location moves: burning wrecks, ambulance lights and blowing paper (highway); fireflies, leaves and
   mist (forest); flickering lamps, sparking cables and drips (hospital); hands clawing out of graves, wisps
   and fog (graveyard); bubbling barrels, steam vents, a turning beacon and sparks (warehouse). Decoration only.
+- Three difficulties (peaceful, contagious, deadly): the harder ones send more, tougher, faster waves
+  and pay more dog tags.
 - Endless waves. Health refills when each wave starts, and clearing one pays a bonus.
   Zombies grow a little every wave. Every 5 waves (6, 11, 16, ...) they gain a rage level: about +35%
   health, +14% speed and +25% damage on top, a coloured light under their feet and a banner saying so.

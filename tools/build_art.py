@@ -59,6 +59,7 @@ GUN_SIZE = {"pistol": 1.05, "duals": 0.96, "deagle": 0.95, "magnum": 0.97, "smg"
 USE = {"forest_runner_walk": (0, 1, 2, 3, 6, 7, 8, 9, 10, 11),
        "forest_bloater_walk": range(11), "forest_tanker_walk": range(8),
        "highway_brute_walk": (0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11),
+       "player_juggernaut_pistol_walk": (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11),
        "forest_flyer_fly": (9, 0, 1, 10, 2, 8, 3, 5, 6, 8, 2, 7)}  # put in order: one flap
 BOSS_SHEETS = (("bosses_a", bosses.BOSSES[:4]), ("bosses_b", bosses.BOSSES[4:]))
 
@@ -270,9 +271,19 @@ def torso(frame: Image.Image) -> tuple[float, float, int]:
     return sum(x for x, _ in wide) / len(wide), sum(y for _, y in wide) / len(wide), tall
 
 
-def posed(frames: list) -> list:
+# posed() goes by a figure's height, so a sheet that shows legs comes out small: scaled back up until the
+# head is as big as on the same survivor's other guns
+SIZE = {"player_survivor_jack_shotgun_reload": 1.25, "player_survivor_shotgun_reload": 1.25,
+        "player_survivor_lmg_walk": 1.25, "player_survivor_lmg_reload": 1.36,
+        "player_gunslinger_lmg_walk": 1.4, "player_gunslinger_lmg_reload": 1.36,
+        "player_juggernaut_lmg_walk": 1.07, "player_juggernaut_lmg_reload": 1.18,
+        "player_marksman_lmg_walk": 1.11, "player_marksman_lmg_reload": 1.24,
+        "player_demolitionist_lmg_walk": 1.02, "player_demolitionist_lmg_reload": 1.12}
+
+
+def posed(frames: list, size: float = 1.0) -> list:
     """Survivor frames at game size, each with the point it turns about."""
-    scale = SHOULDERS * ZOOM / 1.5 / sorted(torso(f)[2] for f in frames)[len(frames) // 2]
+    scale = size * SHOULDERS * ZOOM / 1.5 / sorted(torso(f)[2] for f in frames)[len(frames) // 2]
     out = []
     for frame in frames:
         x, y, _ = torso(frame)
@@ -321,8 +332,8 @@ def build_players() -> None:
             name = f"player_{key}_{spec.key}"
             pose = old[key][index]
             walk_art, reload_art = anim(f"{name}_walk"), anim(f"{name}_reload")
-            walk = posed(walk_art) if walk_art else [pose] * FRAMES
-            reload = posed(reload_art) if reload_art else None
+            walk = posed(walk_art, SIZE.get(f"{name}_walk", 1.0)) if walk_art else [pose] * FRAMES
+            reload = posed(reload_art, SIZE.get(f"{name}_reload", 1.0)) if reload_art else None
             cell = cell_for(walk + (reload or []))
             sway = [0] * FRAMES if walk_art else [round(3 * math.sin(i * math.tau / FRAMES)) for i in range(FRAMES)]
             rows = [[place(cell, sprite, at, sway[i]) for i, (sprite, at) in enumerate(walk)]]

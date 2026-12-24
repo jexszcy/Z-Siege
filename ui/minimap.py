@@ -4,12 +4,12 @@ import pygame
 from pygame import Vector2
 
 import config
+from systems.quests import SIGHT
 from systems.world import World, heading
 from ui.widgets import EDGE
 
 SCALE = 4  # pixels per tile, on a map small enough for it
 ROOM = (288, 224)  # the most of the screen it takes
-SIGHT = 9  # tiles a maze map is uncovered around a player
 
 ZOMBIES = {  # kind: (colour, dot radius)
     "walker": ((120, 220, 90), 2),

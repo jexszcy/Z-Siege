@@ -10,7 +10,7 @@ import pygame
 import config
 from engine.scene_manager import Scene
 from maps.generator import GameMap
-from systems import coop, zerotier
+from systems import coop, quests, zerotier
 from systems.world import World, heading
 from ui import cinematics, loader, overlays
 from ui.camera import Camera
@@ -27,8 +27,10 @@ class CoopPlayScene(PlayScene):
     def __init__(self, back: Callable[[], Scene], session: "coop.Host | coop.Client", start: dict,
                  backlog: list = ()) -> None:
         theme, mode = start["theme"], start["mode"]
-        game_map = GameMap(theme, seed=start["seed"], level=mode - 1 if mode else None)
-        world = World(game_map, seed=start["seed"], team=tuple(start["characters"]))
+        quest, difficulty = quests.split(mode)
+        game_map = GameMap(theme, seed=start["seed"], level=difficulty if quest else None)
+        world = World(game_map, seed=start["seed"], team=tuple(start["characters"]),
+                      difficulty=0 if quest else difficulty)
         world.local = start["you"]
         world.player = world.players[world.local]
         super().__init__(back, theme, world)

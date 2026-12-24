@@ -74,7 +74,7 @@ def draw_lobby(screen: pygame.Surface, mouse: tuple, room: dict, code: str, host
     screen.blit(thumbnail(room["theme"]), (MAP.x + 14, MAP.y + 68))
     mode = room["mode"]
     button(screen, MODE, MODES[mode] + ("  (Q)" if hosting else ""), "plain" if hosting else "off", mouse)
-    about_it = quests.about(room["theme"], mode - 1) if mode else "Survive the waves for as long as you can"
+    about_it = quests.brief(room["theme"], mode)[0]
     for i, line in enumerate(wrap(about_it, MAP.width - 28, 20)[:2]):
         draw_text(screen, line, 20, (MAP.centerx, MAP.y + 305 + i * 21), BONE)
 

@@ -7,6 +7,11 @@ from entities.zombie import KINDS
 STEP = 5  # waves between the bigger jumps
 
 
+# survival's difficulties: (how many, health, speed, damage, dog tags)
+HARD = ((1.0, 1.0, 1.0, 1.0, 1.0), (1.35, 1.2, 1.12, 1.25, 1.5), (1.7, 1.45, 1.22, 1.5, 2.0))
+MOST_ALIVE = 70  # on screen and off: more would cost frames on a small PC
+
+
 def tier(wave: int) -> int:
     return (wave - 1) // STEP
 
@@ -61,9 +66,9 @@ def limit(kind_name: str, wave: int) -> int | None:
     }.get(kind_name)
 
 
-def composition(wave: int, rng: random.Random) -> list[str]:
+def composition(wave: int, rng: random.Random, many: float = 1.0) -> list[str]:
     available = [k for k in KINDS.values() if k.weight and k.first_wave <= wave]
-    names = rng.choices([k.name for k in available], [k.weight for k in available], k=wave_size(wave))
+    names = rng.choices([k.name for k in available], [k.weight for k in available], k=round(wave_size(wave) * many))
     seen: dict[str, int] = {}
     for i, name in enumerate(names):
         seen[name] = seen.get(name, 0) + 1

@@ -41,7 +41,7 @@ def draw_briefing(screen: pygame.Surface, world, note: str) -> None:
     theme, quest = world.map.theme, world.quest
     shade(screen, 185)
     plate(screen, pygame.Rect(MIDDLE - 430, 100, 860, 520), PANEL, EDGE, 2, 22)
-    mode = quests.MODES[quest.level + 1] if quest else quests.MODES[0]
+    mode = quests.MODES[quests.mode_of(bool(quest), quest.level if quest else world.difficulty)]
     draw_text(screen, f"{config.THEMES[theme]}  ·  {mode}", 30, (MIDDLE, 140), DIM)
     headline = quests.about(theme, quest.level).split(": ", 1)[1] if quest else "Survive for as long as you can"
     y = 192

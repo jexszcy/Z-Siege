@@ -8,10 +8,17 @@ from dataclasses import dataclass
 from pygame import Rect, Vector2
 
 from entities.projectile import Effect
+from entities.zombie import KINDS
 from systems import bosses, characters, waves
 from systems.pathfinding import flow_field
 
-MODES = ("Survival", "Quest: Peaceful", "Quest: Contagious", "Quest: Deadly")
+DIFFICULTIES = ("Peaceful", "Contagious", "Deadly")
+# a run's mode number. New ones are added at the end: best scores are filed under these
+MODES = ("Survival: Peaceful", "Quest: Peaceful", "Quest: Contagious", "Quest: Deadly",
+         "Survival: Contagious", "Survival: Deadly")
+SURVIVAL = (0, 4, 5)  # the mode of each difficulty
+QUESTS = (1, 2, 3)
+MODE_ORDER = SURVIVAL + QUESTS  # as they are offered to a player
 NEED = (10, 20, 50)
 TAGS = (60, 150, 400)  # dog tags for finishing
 WAVE = (2, 6, 11)  # which survival wave the zombies are as tough as
@@ -45,10 +52,39 @@ LATE = (
     (("walker", 2), ("runner", 6), ("flyer", 4), ("bloater", 2), ("brute", 2), ("splitter", 1),
      ("summoner", 1), ("tanker", 1)),
 )
-ALIVE = (22, 36, 55)  # most at once
-HORDE = (8, 14, 20)
-HORDE_EVERY = (35.0, 27.0, 20.0)
-TRICKLE = (4.0, 2.5, 1.6)
+ALIVE = (22, 45, 65)  # most at once
+HORDE = (8, 18, 26)
+HORDE_EVERY = (35.0, 22.0, 16.0)
+TRICKLE = (4.0, 2.0, 1.2)
+# how much the dead gain by the end of the job: (speed, damage, health, the slow ones catch up with walkers)
+RAGE = ((0.0, 0.0, 0.0, False), (0.2, 0.5, 0.35, True), (0.3, 0.8, 0.6, True))
+RAGE_SPEED = 185.0  # px/s: rage alone never makes anything faster than this; a survivor does 170
+BOSS_AT = ((0.8,), (0.5, 0.8), (0.0, 0.5, 0.8, 0.8))  # share of the job done when each boss arrives
+BOSS_POOL = (3, 5, 8)  # how far down the list of bosses they are drawn from
+BOSS_HP = (0.6, 0.5, 0.4)  # of a full boss: these come on top of everything else
+BOSS_GRACE = 15.0  # seconds before even the first one
+SIGHT = 9  # tiles the maze is uncovered around a player, on the mini map and for how far the job is
+
+
+def split(mode: int) -> tuple[bool, int]:
+    """(is it a quest, which difficulty)"""
+    return (True, QUESTS.index(mode)) if mode in QUESTS else (False, SURVIVAL.index(mode))
+
+
+def mode_of(quest: bool, difficulty: int) -> int:
+    return (QUESTS if quest else SURVIVAL)[difficulty]
+
+
+def brief(theme: str, mode: int) -> tuple[str, str]:
+    """What a run of this mode is, and what stands in the way."""
+    quest, difficulty = split(mode)
+    if not quest:
+        return (("Survive the waves for as long as you can", "Bigger, tougher waves. Dog tags x1.5",
+                 "Huge waves that hit hard. Dog tags x2")[difficulty], "A boss every tenth wave.")
+    threat = "" if theme == "warehouse" else (
+        "A boss arrives at 80%.", "Bosses at 50% and 80%. The dead grow as you progress.",
+        "A boss early, one at 50%, two at 80%. The dead grow fast.")[difficulty]
+    return about(theme, difficulty), threat
 
 
 def about(theme: str, level: int) -> str:
@@ -87,6 +123,10 @@ class Quest:
         self.spawn_in = 0.0
         self.sweep_in = 2.0
         self.final = False  # the last push has started
+        self.peak = 0.0  # the furthest the job has been: dropping what you carry calms nothing
+        self.rage = 0  # peak in tenths
+        self.sent = 0  # bosses so far
+        self.lineup = world.rng.sample(bosses.BOSSES[:BOSS_POOL[self.level]], len(BOSS_AT[self.level]))
         self._near: tuple = (None, [])  # flow field it was made from, cells to spawn on
         world.wave = WAVE[self.level]
         world.in_wave = True
@@ -99,7 +139,9 @@ class Quest:
         world.wave_time += dt
         self._revive(world, dt)
         self.step(world, dt)
+        self._rise(world)
         self.pressure(world, dt)
+        self._send_boss(world)
         self._sweep(world, dt)
         if self.done >= self.need and not world.won:
             self.win(world)
@@ -113,8 +155,13 @@ class Quest:
         world.events.append("buy")
 
     @property
+    def collected(self) -> int:
+        """What is done, and what is on its way."""
+        return self.done
+
+    @property
     def progress(self) -> float:
-        return self.done / self.need
+        return min(1.0, self.collected / self.need)
 
     def dropped(self, world, index: int) -> None:
         """A player fell or left: what they held is put down where they are."""
@@ -139,7 +186,7 @@ class Quest:
 
     def pressure(self, world, dt: float) -> None:
         level = self.level
-        late = self.progress >= 0.8
+        late = self.peak >= 0.8
         self.horde_in -= dt
         self.trickle_in -= dt
         self.spawn_in -= dt
@@ -149,7 +196,7 @@ class Quest:
             self.horde_in = HORDE_EVERY[level]
             world.events.append("roar")
         if self.horde_in <= 0:
-            self.queue += self._pick(world, HORDE[level] + int(self.progress * HORDE[level]))
+            self.queue += self._pick(world, HORDE[level] + int(self.peak * HORDE[level]))
             self.horde_in = HORDE_EVERY[level]
             world.events.append("roar")
         if self.trickle_in <= 0:
@@ -162,6 +209,45 @@ class Quest:
             if spot:
                 world.spawn(self.queue.pop(), spot)
                 self.spawn_in = 0.2
+
+    def _rise(self, world) -> None:
+        """Every tenth of the job done, the dead already here grow, and more of them come."""
+        self.peak = max(self.peak, self.progress)
+        rage = int(self.peak * 10)
+        if rage <= self.rage:
+            return
+        self.rage = rage
+        if self.level:
+            for zombie in world.zombies:
+                self.toughen(world, zombie, fresh=False)
+            self.queue += self._pick(world, HORDE[self.level] // 2)
+            world.events.append("roar")
+
+    def toughen(self, world, zombie, fresh: bool = True) -> None:
+        """The further the job, the faster and harder the dead. Bosses are as they are."""
+        speed, damage, health, catch_up = RAGE[self.level]
+        rage = self.rage / 10
+        if zombie.boss or not rage or not self.level:
+            return
+        wave = max(world.wave, 1)
+        base = zombie.kind.speed
+        if catch_up:  # in the end a tanker comes on as fast as a walker
+            base += max(0.0, KINDS["walker"].speed - base) * rage
+        zombie.speed_scale = waves.speed_scale(wave) * (1 + speed * rage)
+        zombie.speed = min(base * zombie.speed_scale, max(RAGE_SPEED, zombie.kind.speed * waves.speed_scale(wave)))
+        zombie.damage = zombie.kind.damage * waves.damage_scale(wave) * (1 + damage * rage)
+        if fresh:
+            zombie.hp = zombie.max_hp = zombie.max_hp * (1 + health * rage)
+
+    def _send_boss(self, world) -> None:
+        due = BOSS_AT[self.level]
+        if self.sent >= len(due) or self.peak < due[self.sent] or world.wave_time < BOSS_GRACE:
+            return
+        spot = self.spawn_point(world)
+        if spot:
+            zombie = world.spawn_boss(self.lineup[self.sent], spot)
+            zombie.hp = zombie.max_hp = zombie.max_hp * BOSS_HP[self.level]
+            self.sent += 1
 
     def _pick(self, world, count: int) -> list[str]:
         pool = (LATE if self.final else EARLY)[self.level]
@@ -208,7 +294,7 @@ class Quest:
         return min(spots, key=pos.distance_squared_to, default=None)
 
     def state(self) -> tuple:
-        return (self.done, len(self.queue), tuple(self.carried), tuple((n.pos.x, n.pos.y) for n in self.npcs),
+        return (self.done, self.rage, self.sent, len(self.queue), tuple(self.carried), tuple((n.pos.x, n.pos.y) for n in self.npcs),
                 len(self.items))
 
 
@@ -238,6 +324,10 @@ class Rescue(Quest):
                      enumerate(_scatter(world, self.plan.spots, self.need, 10))]
         self.saved: list[Npc] = []
         self.trails: list[list[Vector2]] = [[] for _ in world.players]
+
+    @property
+    def collected(self) -> int:
+        return self.done + sum(1 for n in self.npcs if n.leader >= 0)
 
     def following(self, index: int) -> list[Npc]:
         return [n for n in self.npcs if n.leader == index]
@@ -297,6 +387,10 @@ class Rescue(Quest):
 
 class Fetch(Quest):
     """Shared by the quests where something is picked up and used elsewhere."""
+
+    @property
+    def collected(self) -> int:
+        return self.done + sum(self.carried)
 
     def dropped(self, world, index: int) -> None:
         pos = world.players[index].pos
@@ -395,20 +489,39 @@ class Escape(Quest):
         super().__init__(world)
         self.need = 1
         self.way: dict = {}  # steps to the gate, from anywhere
-        self.length = 1.0
-        self.closest = 0.0
+        self.walkable: set = set()
+        self.lit: set = set()  # what has been uncovered, as on the mini map
+        self.walked: set = set()
+        self.enough = 1  # as much as the shortest way to the gate uncovers
+        self.disc = [(x, y) for x in range(-SIGHT, SIGHT + 1) for y in range(-SIGHT, SIGHT + 1)
+                     if x * x + y * y <= SIGHT * SIGHT]
 
     @property
     def progress(self) -> float:
-        return 1.0 if self.done else min(0.99, self.closest)
+        return 1.0 if self.done else min(0.99, len(self.lit) / self.enough)
+
+    def _around(self, cell: tuple) -> set:
+        return {(cell[0] + x, cell[1] + y) for x, y in self.disc} & self.walkable
+
+    def _measure(self, world) -> None:
+        cols, rows = world.map.cols, world.map.rows
+        self.way = flow_field(self.plan.goal, cols, rows, world.map.walls, {})
+        self.walkable = {(x, y) for x in range(cols) for y in range(rows)} - world.map.walls
+        cell, route = self.plan.start, set()
+        while self.way[cell] > 0:
+            route |= self._around(cell)
+            x, y = cell
+            cell = min(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)), key=lambda c: self.way.get(c, math.inf))
+        self.enough = max(1, len(route | self._around(cell)))
 
     def step(self, world, dt: float) -> None:
         if not self.way:
-            self.way = flow_field(self.plan.goal, world.map.cols, world.map.rows, world.map.walls, {})
-            self.length = max(1.0, self.way[self.plan.start])
+            self._measure(world)
         for player in world.standing():
-            left = self.way.get(world.map.cell_of(player.pos), self.length)
-            self.closest = max(self.closest, 1 - left / self.length)
+            cell = world.map.cell_of(player.pos)
+            if cell not in self.walked:
+                self.walked.add(cell)
+                self.lit |= self._around(cell)
             if player.pos.distance_squared_to(self.goal) < 90 * 90:
                 self.done = 1
 

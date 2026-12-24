@@ -8,7 +8,7 @@ import config
 from engine.scene_manager import Scene
 from systems import scores
 from systems.profile import NAME_LENGTH, Profile
-from systems.quests import MODES
+from systems.quests import MODE_ORDER, MODES, QUESTS
 from ui.cinematics import clock
 from ui.widgets import AMBER, BONE, DIM, INK, button, draw_text, plate
 
@@ -21,7 +21,7 @@ COLUMNS = (("#", 90, "midleft"), ("Name", 140, "midleft"), ("Place", 370, "midle
 
 
 def tab(index: int) -> pygame.Rect:
-    return pygame.Rect(MIDDLE - 540 + index * 272, 100, 264, 40)
+    return pygame.Rect(MIDDLE - 620 + index * 208, 100, 200, 40)
 
 
 class ScoresScene(Scene):
@@ -55,7 +55,8 @@ class ScoresScene(Scene):
             if event.key == pygame.K_ESCAPE:
                 self.next = self.back()
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT):
-                self._show(self.mode + (1 if event.key == pygame.K_RIGHT else -1))
+                step = 1 if event.key == pygame.K_RIGHT else -1
+                self._show(MODE_ORDER[(MODE_ORDER.index(self.mode) + step) % len(MODE_ORDER)])
             elif event.key == pygame.K_n:
                 self.draft = self.profile.name
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -63,24 +64,24 @@ class ScoresScene(Scene):
                 self.next = self.back()
             elif RENAME.collidepoint(event.pos):
                 self.draft = self.profile.name
-            for i in range(len(MODES)):
+            for i, mode in enumerate(MODE_ORDER):
                 if tab(i).collidepoint(event.pos):
-                    self._show(i)
+                    self._show(mode)
 
     def draw(self, screen: pygame.Surface) -> None:
         pygame.mouse.set_visible(True)
         mouse = pygame.mouse.get_pos()
         screen.fill(INK)
         draw_text(screen, "BEST SCORES", 56, (MIDDLE, 52), BONE, face="title")
-        for i, name in enumerate(MODES):
-            button(screen, tab(i), name, "primary" if i == self.mode else "plain", mouse)
+        for i, mode in enumerate(MODE_ORDER):
+            button(screen, tab(i), MODES[mode], "primary" if mode == self.mode else "plain", mouse)
         plate(screen, pygame.Rect(60, 154, 1160, 416))
         for title, x, anchor in COLUMNS:
             draw_text(screen, title, 22, (x, 180), DIM, anchor)
         if not self.rows:
             draw_text(screen, "No runs yet. Play one and it shows up here.", 30, (MIDDLE, 350), DIM)
         for place, run in enumerate(self.rows, start=1):
-            result = f"Wave {run['wave']}" if not run["mode"] else "Won" if run["won"] else "Lost"
+            result = f"Wave {run['wave']}" if run["mode"] not in QUESTS else "Won" if run["won"] else "Lost"
             name = run["name"] + (f" +{run['players'] - 1}" if run["players"] > 1 else "")
             row = (str(place), name, config.THEMES.get(run["theme"], run["theme"]), result, clock(run["seconds"]),
                    str(run["kills"]), f"${run['money']}", run["played"])

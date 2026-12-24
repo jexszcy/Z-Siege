@@ -51,8 +51,9 @@ class World:
     PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
 
     def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
-                 team: tuple = ()) -> None:
+                 team: tuple = (), difficulty: int = 0) -> None:
         self.map = game_map
+        self.difficulty = difficulty  # survival's; a quest has it in the map's level
         self.rng = random.Random(seed)
         self.players = []
         for key, place in zip(team or (character,), self.PLACES):
@@ -424,7 +425,7 @@ class World:
             if self.break_left <= 0:
                 self.wave += 1
                 self.in_wave = True
-                self.queue = waves.composition(self.wave, self.rng)
+                self.queue = waves.composition(self.wave, self.rng, waves.HARD[self.difficulty][0])
                 self.spawn_timer = 0.0
                 self.wave_time = 0.0
                 self.boss_due = bosses.for_wave(self.wave)
@@ -437,15 +438,17 @@ class World:
             return
         self.wave_time += dt
         self.spawn_timer -= dt
-        if self.queue and self.spawn_timer <= 0 and len(self.zombies) < waves.max_alive(self.wave):
+        many = waves.HARD[self.difficulty][0]
+        most = min(waves.MOST_ALIVE, round(waves.max_alive(self.wave) * many))
+        if self.queue and self.spawn_timer <= 0 and len(self.zombies) < most:
             self.spawn(self.queue.pop(), self.spawn_point())
-            self.spawn_timer = waves.spawn_interval(self.wave)
+            self.spawn_timer = waves.spawn_interval(self.wave) / many
         if not self.queue and not self.zombies and not self.born:
             if self.boss_due:
                 self.spawn_boss(self.boss_due, self.spawn_point())
                 self.boss_due = None
                 return
-            self.tags += waves.tags(self.wave)
+            self.tags += round(waves.tags(self.wave) * waves.HARD[self.difficulty][4])
             self.pools.clear()
             self.earned += waves.clear_bonus(self.wave)
             for player in self.players:
@@ -480,8 +483,11 @@ class World:
         start = pos + Vector2(self.rng.uniform(-jitter, jitter), self.rng.uniform(-jitter, jitter))
         if not kind.fly_speed and self.blocked(start, kind.radius, start):
             start = Vector2(pos)  # never begin life wedged in a wall
-        zombie = Zombie(kind, start, waves.hp_scale(wave), waves.reward(name, wave), waves.speed_scale(wave),
-                        waves.damage_scale(wave))
+        _, health, speed, damage, _ = waves.HARD[self.difficulty]
+        zombie = Zombie(kind, start, waves.hp_scale(wave) * health, waves.reward(name, wave),
+                        waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage)
+        if self.quest:
+            self.quest.toughen(self, zombie)
         zombie.flank = self.rng.uniform(-1, 1)
         return zombie
 
@@ -492,8 +498,9 @@ class World:
 
     def spawn_boss(self, boss: bosses.Boss, pos: Vector2) -> Zombie:
         wave = max(self.wave, 1)
-        zombie = Zombie(boss.kind, pos, waves.hp_scale(wave), round(boss.kind.reward * waves.hp_scale(wave)),
-                        waves.speed_scale(wave), waves.damage_scale(wave))
+        _, health, speed, damage, _ = waves.HARD[self.difficulty]
+        zombie = Zombie(boss.kind, pos, waves.hp_scale(wave) * health, round(boss.kind.reward * waves.hp_scale(wave)),
+                        waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage)
         zombie.boss = boss
         zombie.timers = {name: bosses.COOLDOWN.get(name, 0.0) / 2 for name in boss.abilities}
         zombie.timers["horde"] = 3.0
@@ -898,6 +905,8 @@ class World:
         zombie.minions = [m for m in zombie.minions if not m.dead]
         rounds = bosses.HORDE_ROUNDS + (1 if zombie.raged else 0)
         room = boss.horde * rounds - len(zombie.minions)
+        if self.quest and self.quest.reach:  # several bosses on a map quest must not crowd out a small PC
+            room = min(room, waves.MOST_ALIVE - len(self.zombies) - len(self.born))
         zombie.timers["horde"] = bosses.HORDE_EVERY
         for i in range(min(room, boss.horde)):
             minion = self._make(boss.base, zombie.pos)
