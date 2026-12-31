@@ -98,6 +98,9 @@ class Zombie:
         self.slam = 0.0  # seconds left of a slam's warning
         self.since_hit = 0.0
         self.landing_slam = False  # a leaping boss comes down hard
+        self.dealt = 0.0  # damage not yet shown as a number
+        self.dealt_crit = False
+        self.dealt_wait = 0.0  # seconds until the next number
         self.slow = 0.0  # seconds still slowed
         self.slow_by = 1.0  # the share of its pace it keeps meanwhile
 

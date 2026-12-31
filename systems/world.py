@@ -23,6 +23,8 @@ JACK_PUSH = 12.0  # px per pellet from a five-star Saiga
 EMBER_EVERY = 5  # one flame puff in this many leaves the ground burning
 EMBER_RADIUS = 40.0
 EMBER_TIME = 2.0
+NUMBERS_EVERY = 0.25  # seconds between one zombie's damage numbers
+MOST_NUMBERS = 40  # on screen at once: more would cost frames and say nothing
 RPG_BOMBLET = 0.25  # share of the rocket's damage in each of its bomblets
 
 
@@ -793,7 +795,7 @@ class World:
             line = target.pos - at.pos
             self.effects.append(Effect("tracer", at.pos, 0.15, math.atan2(line.y, line.x), size=line.length()))
             self.effects.append(Effect("blood", target.pos, 0.25, math.atan2(line.y, line.x)))
-            self.damage_zombie(target, bullet.damage)
+            self.damage_zombie(target, bullet.damage, bullet.crit)
             at = target
 
     def blast(self, pos: Vector2, radius: float, damage: float, ground: bool = False, small: bool = False,
@@ -830,17 +832,27 @@ class World:
         self.move(zombie.pos, direction * bullet.knockback * zombie.kind.knockback_taken, zombie.kind.radius)
         self.effects.append(Effect("blood", zombie.pos, 0.25, math.atan2(direction.y, direction.x)))
         self.events.append("hit")
-        self.damage_zombie(zombie, bullet.damage)
+        self.damage_zombie(zombie, bullet.damage, bullet.crit)
         if bullet.perk == "ricochet":
             bullet.perk = ""
             self._ricochet(zombie, bullet)
 
-    def damage_zombie(self, zombie: Zombie, amount: float) -> None:
+    def _number(self, zombie: Zombie) -> None:
+        """What was done to it lately, as one figure: a stream of flame must not fill the screen."""
+        if zombie.dealt >= 1 and sum(e.kind == "damage" for e in self.effects) < MOST_NUMBERS:
+            self.effects.append(Effect("damage", zombie.pos, 0.7, data=str(round(zombie.dealt)),
+                                       size=zombie.dealt_crit))
+        zombie.dealt, zombie.dealt_crit, zombie.dealt_wait = 0.0, False, NUMBERS_EVERY
+
+    def damage_zombie(self, zombie: Zombie, amount: float, crit: bool = False) -> None:
         zombie.hp -= amount
         zombie.since_hit = 0.0
+        zombie.dealt += amount
+        zombie.dealt_crit |= crit
         if zombie.hp > 0 or zombie.dead:
             return
         zombie.dead = True
+        self._number(zombie)
         self.kills += 1
         self.earned += zombie.reward
         for player in self.players:  # a team does not squabble over who got the last shot
@@ -1181,6 +1193,9 @@ class World:
                     break
                 self.player = min(alive, key=lambda p: p.pos.distance_squared_to(zombie.pos))  # its prey
                 self._think(zombie, dt)
+            zombie.dealt_wait -= dt
+            if zombie.dealt >= 1 and zombie.dealt_wait <= 0 and not zombie.dead:
+                self._number(zombie)
         self._separate()
         self.zombies = [z for z in self.zombies if not z.dead]
 

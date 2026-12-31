@@ -19,7 +19,7 @@ from ui.ambient import Ambient
 from ui.camera import Camera
 from ui.hud import RAGE_COLOURS
 from ui.quest_view import draw_quest
-from ui.widgets import AMBER, BLOOD as RED, SICK as GREEN, draw_bar, draw_text
+from ui.widgets import AMBER, BLOOD as RED, BONE, INK, SICK as GREEN, draw_bar, draw_text
 
 GUN_ROWS = {spec.key: row for row, spec in enumerate(WEAPONS)}
 ANGLE_STEP = 8  # degrees; limits the rotation cache
@@ -240,6 +240,12 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
         elif effect.kind == "summon":
             fade = 1 - effect.age / effect.life
             pygame.draw.circle(screen, (176, 90, 255), pos, (10 + effect.age * 70) * ZOOM, max(1, int(6 * fade)))
+        elif effect.kind == "damage":
+            crit = bool(effect.size)
+            text, size = (effect.data + "!", 34) if crit else (effect.data, 24)
+            x, y = pos.x, pos.y - 34 - effect.age * 40
+            draw_text(screen, text, size, (x + 2, y + 2), INK)
+            draw_text(screen, text, size, (x, y), AMBER if crit else BONE)
         elif effect.kind == "tracer":
             end = pos + heading(effect.angle) * effect.size * ZOOM
             pygame.draw.line(screen, (255, 150, 40), pos, end, 6)
