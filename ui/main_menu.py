@@ -13,6 +13,7 @@ from systems.characters import BY_NAME
 from systems.profile import Profile
 from ui.coop_menu import CoopScene
 from ui.game_scene import PlayScene
+from ui.gear_view import GearScene
 from ui.lobby import thumbnail
 from ui.roster import RosterScene
 from ui.scores_view import ScoresScene
@@ -28,6 +29,7 @@ HELP = (
 SURVIVORS = pygame.Rect(config.WIDTH - 296, 22, 276, 44)
 COOP = pygame.Rect(20, 22, 200, 44)
 SCORES = pygame.Rect(20, 74, 200, 38)
+GEAR = pygame.Rect(20, 118, 200, 38)
 CARD = (228, 128)
 # how to play it: the kind of run, how hard, and go
 SETUP = pygame.Rect(config.WIDTH // 2 - 560, 362, 1120, 110)
@@ -116,6 +118,10 @@ class TitleScene(Scene):
         audio.play("ui_click")
         self.next = RosterScene(back=TitleScene)
 
+    def _gear(self) -> None:
+        audio.play("ui_click")
+        self.next = GearScene(back=TitleScene)
+
     def _coop(self) -> None:
         audio.play("ui_click")
         self.next = CoopScene(back=TitleScene)
@@ -132,6 +138,8 @@ class TitleScene(Scene):
                 self._play()
             elif event.key == pygame.K_h:
                 self._scores()
+            elif event.key == pygame.K_g:
+                self._gear()
             elif event.key == pygame.K_o:
                 self._coop()
             elif event.key == pygame.K_c:
@@ -159,6 +167,8 @@ class TitleScene(Scene):
                 self._play()
             if SCORES.collidepoint(event.pos):
                 self._scores()
+            if GEAR.collidepoint(event.pos):
+                self._gear()
             if COOP.collidepoint(event.pos):
                 self._coop()
             if SURVIVORS.collidepoint(event.pos):
@@ -197,6 +207,7 @@ class TitleScene(Scene):
         mouse = pygame.mouse.get_pos()
         button(screen, COOP, "Co-op  (O)", "plain", mouse)
         button(screen, SCORES, "Best scores  (H)", "plain", mouse)
+        button(screen, GEAR, "Starting gear  (G)", "plain", mouse)
         button(screen, SURVIVORS, f"{BY_NAME[self.profile.chosen].name}  (C)", "plain", mouse)
         draw_text(screen, f"{self.profile.tags} dog tags", 22, (SURVIVORS.centerx, SURVIVORS.bottom + 18), AMBER)
         for i, (theme, thumb) in enumerate(zip(self.themes, self.thumbs)):

@@ -62,7 +62,7 @@ class World:
     PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
 
     def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
-                 team: tuple = (), difficulty: int = 0) -> None:
+                 team: tuple = (), difficulty: int = 0, loadout: dict | None = None) -> None:
         self.map = game_map
         self.difficulty = difficulty  # survival's; a quest has it in the map's level
         self.rng = random.Random(seed)
@@ -73,6 +73,8 @@ class World:
             player.money = config.START_MONEY
             characters.equip(player.character, player)
             self.players.append(player)
+        if loadout:  # bought at home; a team goes without
+            characters.supply(self.players[0].character, self.players[0], loadout)
         self.local = 0  # which of them is at this keyboard
         self.companions: list[Companion] = []
         self.player = self.players[0]

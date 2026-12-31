@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import config
 from entities.player import Player
+from systems import throwables
 from systems.weapons import BY_KEY, Gun
 
 
@@ -60,6 +61,32 @@ def equip(character: Character, player: Player) -> None:
         if trait.armor:
             player.max_armor = player.armor = trait.armor
     player.hp = player.max_hp
+    player.equip()
+
+
+def kit(character: Character, key: str) -> int:
+    """That throwable, as many as each wave tops them up to."""
+    return sum(dict(TRAITS[t].kit).get(key, 0) for t in character.traits)
+
+
+def room(character: Character, key: str) -> int:
+    """How many of a gun or throwable bought at home this survivor has a use for."""
+    if key in BY_KEY:
+        return 0 if any(TRAITS[t].gun == key for t in character.traits) else 1
+    return throwables.CARRY_MAX - kit(character, key)
+
+
+def supply(character: Character, player: Player, loadout: dict[str, int]) -> None:
+    """The gear bought at home for this run, on top of what the survivor brings. Call after equip."""
+    for key, spec in BY_KEY.items():  # in shop order, so the number keys are the same every time
+        if key in loadout and not player.owned(spec.name):
+            player.guns.append(Gun(spec))
+    for key in throwables.BY_KEY:
+        if key in loadout:
+            player.throwables[key] = kit(character, key) + loadout[key]
+            if not player.throwables.get(player.throw_kind):
+                player.throw_kind = key
+    player.index = max(range(len(player.guns)), key=lambda i: player.guns[i].spec.price)  # the best one in hand
     player.equip()
 
 

@@ -32,8 +32,9 @@ class PlayScene(Scene):
                  level: int | None = None, briefing: bool = False, difficulty: int = 0) -> None:
         self.back, self.theme, self.level = back, theme, level
         self.profile = Profile.load()
+        self.loadout = {} if world else self.profile.loadout  # a team's world is built without it
         self.world = world or World(GameMap(theme, level=level), character=self.profile.chosen,
-                                    difficulty=difficulty)
+                                    difficulty=difficulty, loadout=self.loadout)
         self.banked = 0  # this run's tags already saved
         for player in self.world.players:
             preload(theme, player.character.key)
@@ -257,6 +258,8 @@ class PlayScene(Scene):
         if not (self.started or self.briefing or world.hold > 0 or world.over):
             self.started = True
             audio.play("start")
+            if self.loadout:  # spent only now: backing out of the briefing keeps it
+                self.profile.use_loadout()
         up = len(world.standing())
         if world.over:
             if not self.ended:

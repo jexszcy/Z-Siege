@@ -23,6 +23,7 @@ REGEN_DELAY = 12.0  # seconds without damage before health creeps back
 REGEN_RATE = 1.5  # hp/s
 WAVE_HEAL = 0.25  # share of full health a new wave gives back; the fallen get up with half
 START_MONEY = 0
+SUPPLY_RATE = 10  # shop dollars to a dog tag, for gear bought at home for one run
 
 ARMOR_POINTS = 100.0
 ARMOR_SOAK = 0.7  # share of each hit the vest takes while it lasts
