@@ -11,7 +11,8 @@ from systems.characters import BY_NAME, room
 from systems.profile import SUPPLIES, Profile
 from systems.throwables import THROWABLES
 from systems.weapons import WEAPONS
-from ui.widgets import ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate
+from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, Clicks, button, draw_text,
+                        plate)
 
 NAMES = {spec.key: spec.name for spec in WEAPONS} | {thing.key: thing.short for thing in THROWABLES}
 KEYS = tuple(SUPPLIES)  # the guns, then the throwables
@@ -32,6 +33,7 @@ class GearScene(Scene):
         self.profile = Profile.load()
         self.selected = 0
         self.message = ""
+        self.clicks = Clicks()
 
     def _buy(self, index: int) -> None:
         self.selected, self.message = index, ""
@@ -89,7 +91,13 @@ class GearScene(Scene):
                 self._leave()
             for i in range(len(KEYS)):
                 if card(i).collidepoint(event.pos):
-                    (self._press if event.button == 1 else self._sell)(i)
+                    if event.button == 3:
+                        self._sell(i)
+                    elif self.clicks.twice(i, pygame.time.get_ticks()):
+                        self._press(i)
+                    else:
+                        self.selected, self.message = i, ""
+                        audio.play("ui_move")
 
     def update(self, dt: float) -> None:
         pass
@@ -102,7 +110,7 @@ class GearScene(Scene):
         draw_text(screen, "STARTING GEAR", 60, (middle, 46), BONE, face="title")
         draw_text(screen, f"{self.profile.tags} dog tags. For your next run only, as {survivor.name}.", 26,
                   (middle, 94), AMBER)
-        draw_text(screen, self.message or "Click to buy. Right click to sell back.", 22, (middle, 122),
+        draw_text(screen, self.message or "Double-click to buy. Right click to sell back.", 22, (middle, 122),
                   ALERT if self.message else DIM)
         for i, key in enumerate(KEYS):
             rect, count, most = card(i), self.profile.loadout.get(key, 0), room(survivor, key)

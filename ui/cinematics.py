@@ -132,6 +132,7 @@ def draw_buyback(screen: pygame.Surface, mouse: tuple, left: float, price: int, 
     draw_text(screen, str(math.ceil(left)), 40, (MIDDLE, 418), BONE, face="title")
     button(screen, YES, "Buy back  (Enter)", "primary", mouse)
     button(screen, NO, "Give up  (Esc)", "plain", mouse)
+    draw_text(screen, "Double-click Buy back, or press Enter", 20, (MIDDLE, 516), DIM)
 
 
 def draw_rising(screen: pygame.Surface, world, camera, done: float) -> None:

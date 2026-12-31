@@ -1,6 +1,7 @@
 """The shop: picture cards on the left, the selected item in detail on the right.
 
-Click selects, double-click buys. Arrow keys and Enter do the same from the keyboard.
+Click selects, double-click buys, on a card or the Buy button. Arrow keys and Enter do the same from the
+keyboard.
 """
 
 from collections.abc import Callable
@@ -14,10 +15,9 @@ from systems import items, throwables
 from systems.weapons import CRITS, PERKS, TWICE, WEAPONS, Gun, WeaponSpec
 from systems.world import World
 from ui.team import TeamView
-from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button,
+from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, Clicks, button,
                         draw_bar, draw_stars, draw_text, plate, shade, wrap)
 
-DOUBLE_CLICK_MS = 400
 STARRED = ("scope", "accuracy", "magazine", "pouch")  # equipment rated in stars, like the guns
 GUN_NOTES = {
     "pistol": "Reliable sidearm. Never runs out of ammo.",
@@ -149,7 +149,7 @@ class ShopView:
         self.world = world
         self.act = act or (lambda name, *args: world.act(world.local, name, *args))  # co-op sends it instead
         self.selected = Offer("gun", 0)
-        self._last_click: tuple[Offer | None, int] = (None, -10_000)
+        self._clicks = Clicks()
         self._bought: tuple[Offer | None, int, int] = (None, -10_000, 0)  # offer, time, price
         self._refused: tuple[Offer | None, int, str] = (None, -10_000, "")
         self.team = TeamView(world, self.act)
@@ -176,18 +176,15 @@ class ShopView:
             self.team.press(pos)
             return True
         if BUY_RECT.collidepoint(pos):
-            self.buy(self.selected, now)
+            if self._clicks.twice("button", now):
+                self.buy(self.selected, now)
             return True
         offer = next((o for o in OFFERS if o.rect.collidepoint(pos)), None)
         if offer is None:
             return True
-        last, when = self._last_click
         self._select(offer)
-        if offer == last and now - when <= DOUBLE_CLICK_MS:
+        if self._clicks.twice(offer, now):
             self.buy(offer, now)
-            self._last_click = (None, now)  # a triple click must not buy twice
-        else:
-            self._last_click = (offer, now)
         return True
 
     def key(self, key: int, now: int) -> None:
@@ -448,4 +445,4 @@ class ShopView:
             draw_text(screen, message, 26, (PANEL_RECT.centerx, BUY_RECT.y - 20), color)
         label = deal.verb if deal.price is None else f"{deal.verb}   ${deal.price}"
         button(screen, BUY_RECT, label, "off" if deal.blocked else "primary", mouse)
-        draw_text(screen, "Double-click a card, or press Enter", 20, (PANEL_RECT.centerx, PANEL_RECT.bottom - 18), DIM)
+        draw_text(screen, "Double-click to buy, or press Enter", 20, (PANEL_RECT.centerx, PANEL_RECT.bottom - 18), DIM)

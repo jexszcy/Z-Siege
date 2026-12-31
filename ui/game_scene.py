@@ -18,7 +18,7 @@ from ui.hud import draw_alarms, draw_crosshair, draw_hud, draw_objective
 from ui.minimap import MiniMap
 from ui.quest_view import preload as preload_quest
 from ui.shop import ShopView
-from ui.widgets import shade
+from ui.widgets import Clicks, shade
 from ui.world_view import draw_prompt, draw_world, preload, zombie_art
 
 SHAKE = {"pistol": 3.0, "duals": 2.5, "deagle": 5.0, "magnum": 7.0, "smg": 2.0, "shotgun": 7.0, "sniper": 8.0,
@@ -56,6 +56,7 @@ class PlayScene(Scene):
         self.buybacks = 0  # this run: each one costs double the last
         self.offer: float | None = None  # seconds left to buy back; 0 once that has been answered
         self.rising = 0.0  # seconds of the way back still to show
+        self.clicks = Clicks()  # buying back takes a double click
         self.up = len(self.world.standing())  # who was on their feet, to hear them fall and get up
         self.next_voice = 0  # ticks before which no other zombie is heard
         self.shake = 0.0
@@ -172,8 +173,12 @@ class PlayScene(Scene):
             else:
                 self.offer = max(0.0, self.offer - dt)
 
+    @property
+    def _armed(self) -> bool:
+        return self.offer <= config.BUYBACK_TIME - config.BUYBACK_ARM
+
     def _answer(self, yes: bool) -> None:
-        if self.offer > config.BUYBACK_TIME - config.BUYBACK_ARM:
+        if not self._armed:
             return
         audio.play("ui_click" if yes else "ui_back")
         if yes and self.profile.spend(self.buyback_price):
@@ -237,7 +242,8 @@ class PlayScene(Scene):
         if self.down:
             if left and self.offer:
                 if cinematics.YES.collidepoint(event.pos):
-                    self._answer(True)
+                    if self._armed and self.clicks.twice("buy back", pygame.time.get_ticks()):
+                        self._answer(True)
                 elif cinematics.NO.collidepoint(event.pos):
                     self._answer(False)
         elif self.world.over:

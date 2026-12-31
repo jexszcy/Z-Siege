@@ -426,7 +426,9 @@ def test_shop_double_click() -> None:
 
     money = world.money
     view.click(BUY_RECT.center, 9500)
-    assert world.player.owned("MP5K").stars == 3 and world.money < money, "the button buys in one click"
+    assert world.player.owned("MP5K").stars == 2, "one click on the button buys nothing"
+    view.click(BUY_RECT.center, 9550)
+    assert world.player.owned("MP5K").stars == 3 and world.money < money, "double click on the button buys"
     assert not view.click(CLOSE_RECT.center, 9600)
 
     # Cards never overlap, and the keyboard reaches every one of them.
@@ -1114,7 +1116,8 @@ def test_survivors_and_save() -> None:
     roster = title.next
     assert isinstance(roster, RosterScene)
     roster.draw(screen)
-    roster.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=survivor_card(2).center))
+    for _ in range(2):
+        roster.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=survivor_card(2).center))
     assert roster.message and Profile.load().chosen == "gunslinger", "cannot afford it"
     roster.draw(screen)
     scene = PlayScene(TitleScene, "forest")

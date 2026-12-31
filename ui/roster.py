@@ -12,7 +12,8 @@ from systems.characters import ROSTER, TRAITS, Character
 from systems.profile import Profile
 from systems.weapons import WEAPONS
 from ui.world_view import STANDING, player_art
-from ui.widgets import ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate, wrap
+from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, Clicks, button, draw_text, plate,
+                        wrap)
 
 BACK = pygame.Rect(config.WIDTH // 2 - 140, 640, 280, 50)
 
@@ -41,6 +42,7 @@ class RosterScene(Scene):
         self.profile = Profile.load()
         self.selected = next(i for i, c in enumerate(ROSTER) if c.key == self.profile.chosen)
         self.message = ""
+        self.clicks = Clicks()
 
     def _pick(self, index: int) -> None:
         self.selected = index % len(ROSTER)
@@ -70,7 +72,12 @@ class RosterScene(Scene):
                 self._leave()
             for i in range(len(ROSTER)):
                 if card(i).collidepoint(event.pos):
-                    self._pick(i)
+                    twice = self.clicks.twice(i, pygame.time.get_ticks())
+                    if twice or ROSTER[i].key in self.profile.owned:  # choosing one you have costs nothing
+                        self._pick(i)
+                    else:
+                        self.selected, self.message = i, ""
+                        audio.play("ui_move")
 
     def update(self, dt: float) -> None:
         pass
@@ -80,7 +87,7 @@ class RosterScene(Scene):
         screen.fill(INK)
         middle, mouse = config.WIDTH // 2, pygame.mouse.get_pos()
         draw_text(screen, "SURVIVORS", 64, (middle, 62), BONE, face="title")
-        draw_text(screen, f"{self.profile.tags} dog tags. Every wave you clear earns more.", 26, (middle, 116), AMBER)
+        draw_text(screen, f"{self.profile.tags} dog tags. Double-click to buy.", 26, (middle, 116), AMBER)
         for i, character in enumerate(ROSTER):
             rect = card(i)
             owned = character.key in self.profile.owned

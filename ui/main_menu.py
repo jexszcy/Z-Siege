@@ -17,9 +17,8 @@ from ui.gear_view import GearScene
 from ui.lobby import thumbnail
 from ui.roster import RosterScene
 from ui.scores_view import ScoresScene
-from ui.shop import DOUBLE_CLICK_MS
-from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button, draw_text, plate,
-                        shade)
+from ui.widgets import (ALERT, AMBER, BONE, DIM, DOUBLE_CLICK_MS, EDGE, INK, PANEL, RAISED, SICK, button,
+                        draw_text, plate, shade)
 from ui.world_view import walk_rate, zombie_art
 
 HELP = (
