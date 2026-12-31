@@ -13,6 +13,8 @@ RAGE_WAVE = (1.25, 1.3, 1.35)  # that wave only: speed, damage, how often they s
 HARD = ((1.5, 1.5, 1.1, 1.5, 1.0), (2.0, 1.8, 1.23, 1.9, 1.5), (2.55, 2.2, 1.34, 2.25, 2.0))
 QUEST_HARD = (1.3, 1.3, 1.05, 1.3, 1.0)  # the same for quests, which set their own numbers in systems/quests.py
 MORE_SPECIALS = 1.5  # times the most of each nasty kind a wave may hold
+PAY_FLOOR = 0.5  # what is left, late on, of both the chance a kill pays and the sum it pays
+PAY_FLOOR_WAVE = 20  # the wave it gets that low
 MOST_ALIVE = 70  # on screen and off: more would cost frames on a small PC
 
 
@@ -45,9 +47,14 @@ def max_alive(wave: int) -> int:
     return min(70, 40 + 10 * tier(wave))
 
 
+def thrift(wave: int) -> float:
+    """All of it at wave 1, down to PAY_FLOOR: the chance a kill pays, and how much."""
+    return 1.0 - (1.0 - PAY_FLOOR) * min(1.0, max(0, wave - 1) / (PAY_FLOOR_WAVE - 1))
+
+
 def reward(kind_name: str, wave: int) -> int:
-    """Pay grows exactly as fast as toughness does."""
-    return round(KINDS[kind_name].reward * hp_scale(wave))
+    """Pay grows with toughness, thinned out as the waves go on."""
+    return round(KINDS[kind_name].reward * hp_scale(wave) * thrift(wave))
 
 
 def clear_bonus(wave: int) -> int:

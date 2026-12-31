@@ -630,7 +630,7 @@ class World:
         health, speed, damage = bosses.SURVIVAL[self.difficulty]  # a quest's is 0 here: its level is the map's
         boost = bosses.BOOST[self.difficulty if self.map.level is None else self.map.level]
         zombie = Zombie(boss.kind, pos, waves.hp_scale(wave) * health * boost,
-                        round(boss.kind.reward * waves.hp_scale(wave)),
+                        round(boss.kind.reward * waves.hp_scale(wave) * waves.thrift(wave)),
                         waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage * boost)
         zombie.speed = min(zombie.speed * boost, max(zombie.speed, bosses.BOOST_SPEED))
         zombie.boss = boss
@@ -999,9 +999,11 @@ class World:
         if zombie.boss:
             self._recruit()
         self.kills += 1
-        self.earned += zombie.reward
+        chance = waves.thrift(self.wave)  # late on not every kill pays; a boss always does
+        pay = zombie.reward if zombie.boss or chance >= 1 or self.rng.random() < chance else 0
+        self.earned += pay
         for player in self.players:  # a team does not squabble over who got the last shot
-            player.money += zombie.reward
+            player.money += pay
         self.effects.append(Effect("corpse", zombie.pos, 8.0, zombie.angle, zombie.kind.name))
         self.events.append("die_" + zombie.kind.name)
         if zombie.kind.splits_into:

@@ -140,7 +140,8 @@ starts again; run from source it opens the release page. Releases are made with 
   as often, with a coloured light under their feet and a banner saying so. From wave 6 they also head for where the player is going, and lunge when close (a flash, then a dash
   along a fixed line: sidestep it). Zombies come in from their own side from the first wave, more widely
   from wave 6. More can be on the map at once (40, then 50, 60, 70). Late runners outpace a player
-  without the speed boost. Kill money grows with their toughness. A zombie that touches the player hits
+  without the speed boost. Kill money grows with their toughness, but from
+  wave 1 to 20 both the chance that a kill pays and the sum fall to half (bosses always pay). A zombie that touches the player hits
   at once, then again at its own pace. Off screen they rush, so they can spawn anywhere on the map
   without trickling in.
 
