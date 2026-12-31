@@ -1328,7 +1328,7 @@ def test_quests_can_be_won() -> None:
             world = quest_world(theme, level)
             run(world, 0.5)
             play_quest(world)
-            assert world.won and world.over and world.tags >= 60, theme
+            assert world.won and world.over and world.tags >= 30, theme
 
 
 def test_quest_rules() -> None:

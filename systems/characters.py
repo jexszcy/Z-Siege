@@ -18,15 +18,15 @@ class Trait:
 
 
 TRAITS = {
-    "plate": Trait("Max armor 200, worn from the start", 600, armor=config.ARMOR_POINTS * 2),
-    "tough": Trait("Toughness maxed: 200 health", 600, levels=(("health", 4),)),
-    "scope": Trait("Scope maxed", 500, levels=(("scope", 5),)),
-    "steady": Trait("Stabiliser maxed", 450, levels=(("accuracy", 5),)),
-    "quick": Trait("Quick hands maxed", 400, levels=(("reload", 3),)),
-    "fleet": Trait("Speed boost maxed", 500, levels=(("speed", 3),)),
-    "python": Trait("Starts with a Colt Python", 400, gun="magnum"),
-    "rifleman": Trait("Starts with a Remington 700", 800, gun="sniper"),
-    "bombs": Trait("2 frags, 1 cluster, 2 mines each wave", 900, kit=(("frag", 2), ("cluster", 1), ("mine", 2))),
+    "plate": Trait("Max armor 200, worn from the start", 900, armor=config.ARMOR_POINTS * 2),
+    "tough": Trait("Toughness maxed: 200 health", 900, levels=(("health", 4),)),
+    "scope": Trait("Scope maxed", 750, levels=(("scope", 5),)),
+    "steady": Trait("Stabiliser maxed", 675, levels=(("accuracy", 5),)),
+    "quick": Trait("Quick hands maxed", 600, levels=(("reload", 3),)),
+    "fleet": Trait("Speed boost maxed", 750, levels=(("speed", 3),)),
+    "python": Trait("Starts with a Colt Python", 600, gun="magnum"),
+    "rifleman": Trait("Starts with a Remington 700", 1200, gun="sniper"),
+    "bombs": Trait("2 frags, 1 cluster, 2 mines each wave", 1350, kit=(("frag", 2), ("cluster", 1), ("mine", 2))),
 }
 
 

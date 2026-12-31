@@ -57,7 +57,7 @@ a horde and makes the dead faster and harder, until slow kinds come on as fast a
 (not in the warehouse): peaceful one at 80%; contagious at 50% and 80%; deadly one early, one at 50%,
 two at 80%.
 
-Finishing pays 60 / 150 / 400 dog tags. In co-op a fallen player gets up after 20 s next to a team
+Finishing pays 30 / 75 / 200 dog tags. In co-op a fallen player gets up after 20 s next to a team
 mate, and what they carried is put down where they fell. Called-up zombies (boss hordes,
 skeletons) pay a fifth of the usual and rarely drop supplies.
 

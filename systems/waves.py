@@ -46,8 +46,8 @@ def clear_bonus(wave: int) -> int:
 
 
 def tags(wave: int) -> int:
-    """Dog tags for surviving a wave; they buy new survivors."""
-    return 10 + 2 * wave + (100 if wave % 10 == 0 else 0)
+    """Dog tags for surviving a wave; they buy survivors, starting gear and buy backs."""
+    return 5 + wave + (50 if wave % 10 == 0 else 0)
 
 
 def spawn_interval(wave: int) -> float:
