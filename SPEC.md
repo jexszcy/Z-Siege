@@ -172,7 +172,7 @@ starts again; run from source it opens the release page. Releases are made with 
   fuse), cluster grenade (six bomblets), land mine (flyers pass over), molotov (fire for 10 s),
   barbed wire: laid at your feet, hurts zombies crossing it, stays until Q picks it up to lay it
   elsewhere. Laid wire counts toward its limit. Flyers pass over fire and wire.
-- Barricades can also be bought ($200): right click nails one two tiles wide ahead of you, toward the mouse.
+- Barricades can also be bought ($400; barbed wire is $700 a pair): right click nails one two tiles wide ahead of you, toward the mouse.
   E repairs it and Q takes it back once it is whole. The map's own barricades cannot be taken.
 - The gear bag (5 levels) lets you carry 2 more of each grenade and mine and 5 more barbed wire per level.
   Barricades gain 2 per level for the first three only.
