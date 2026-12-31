@@ -1,5 +1,6 @@
 """The moments the game stops to tell you something: what to do, who has arrived, how it went."""
 
+import math
 from functools import cache
 
 import pygame
@@ -8,12 +9,15 @@ import config
 from engine import asset_manager as assets
 from systems import quests
 from systems.bosses import Boss
-from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, PANEL, SICK, button, draw_text, plate, shade, wrap)
-from ui.world_view import zombie_art
+from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, PANEL, SICK, button, draw_bar, draw_text, plate, shade,
+                        wrap)
+from ui.world_view import STANDING, player_art, zombie_art
 
 MIDDLE = config.WIDTH // 2
 AGAIN = pygame.Rect(MIDDLE - 160, 508, 320, 56)
 TITLE = pygame.Rect(MIDDLE - 160, 574, 320, 48)
+YES = pygame.Rect(MIDDLE - 250, 446, 240, 56)  # buy back
+NO = pygame.Rect(MIDDLE + 10, 446, 240, 56)
 
 GOALS = {
     "forest": ("Survivors with a gold ring are waiting in the woods. Walk into one and they follow you, "
@@ -30,7 +34,7 @@ GOALS = {
 SURVIVAL = (
     "Zombies come in waves and grow stronger. Every 5th wave enrages them, every 10th brings a boss.",
     "Kills pay money: press B to buy guns, ammo and supplies. Hold E to nail planks back.",
-    "Every wave you survive earns dog tags, which buy new survivors.",
+    "Every wave you survive earns dog tags: new survivors, starting gear and a way back from death.",
 )
 ABILITIES = {"slam": "Ground slam", "regen": "Heals if left alone", "volley": "Bolt volley", "leap": "Leaps",
              "fan": "Fan of bolts", "pool": "Poison pools", "blink": "Teleports away"}
@@ -41,7 +45,7 @@ def draw_briefing(screen: pygame.Surface, world, note: str) -> None:
     theme, quest = world.map.theme, world.quest
     shade(screen, 185)
     plate(screen, pygame.Rect(MIDDLE - 430, 100, 860, 520), PANEL, EDGE, 2, 22)
-    mode = quests.MODES[quest.level + 1] if quest else quests.MODES[0]
+    mode = quests.MODES[quests.mode_of(bool(quest), quest.level if quest else world.difficulty)]
     draw_text(screen, f"{config.THEMES[theme]}  ·  {mode}", 30, (MIDDLE, 140), DIM)
     headline = quests.about(theme, quest.level).split(": ", 1)[1] if quest else "Survive for as long as you can"
     y = 192
@@ -64,7 +68,7 @@ def draw_briefing(screen: pygame.Surface, world, note: str) -> None:
             draw_text(screen, line, 25, (MIDDLE, y), BONE)
             y += 28
         y += 10
-    draw_text(screen, "W A S D move   ·   mouse aim and fire   ·   B shop   ·   G throw", 21, (MIDDLE, 562), DIM)
+    draw_text(screen, "W A S D move   ·   mouse aim and fire   ·   R reload   ·   right click throw   ·   B shop", 21, (MIDDLE, 562), DIM)
     draw_text(screen, note, 30, (MIDDLE, 596), SICK)
 
 
@@ -117,6 +121,38 @@ def draw_boss_banner(screen: pygame.Surface, banner: list[Boss], left: float) ->
         draw_text(screen, wrap(names, strip.right - text - 20, 20)[0], 20, (text, strip.y + 176), DIM, "midleft")
 
 
+def draw_buyback(screen: pygame.Surface, mouse: tuple, left: float, price: int, tags: int) -> None:
+    """You are down: a few seconds to pay your way back before the run is over."""
+    shade(screen, 170, (30, 0, 0))
+    plate(screen, pygame.Rect(MIDDLE - 310, 190, 620, 340), PANEL, ALERT, 3, 22)
+    draw_text(screen, "BUY BACK?", 60, (MIDDLE, 244), ALERT, face="title")
+    draw_text(screen, "Continue the battle with full health and armor", 28, (MIDDLE, 306), BONE)
+    draw_text(screen, f"{price} dog tags  ·  you have {tags}", 26, (MIDDLE, 342), AMBER)
+    draw_bar(screen, (MIDDLE - 250, 376, 500, 14), left / config.BUYBACK_TIME, ALERT)
+    draw_text(screen, str(math.ceil(left)), 40, (MIDDLE, 418), BONE, face="title")
+    button(screen, YES, "Buy back  (Enter)", "primary", mouse)
+    button(screen, NO, "Give up  (Esc)", "plain", mouse)
+    draw_text(screen, "Double-click Buy back, or press Enter", 20, (MIDDLE, 516), DIM)
+
+
+def draw_rising(screen: pygame.Surface, world, camera, done: float) -> None:
+    """Bought back: rings close on the spot and the survivor drops into them. done runs from 0 to 1."""
+    player = world.player
+    at = camera.on_screen(player.pos)
+    shade(screen, round(150 * min(1.0, done * 4, (1 - done) * 4)))
+    for i in range(3):
+        closing = done * 1.6 - i * 0.3
+        if 0 <= closing < 1:
+            pygame.draw.circle(screen, AMBER, at, (220 - 190 * closing) / camera.view, 2 + round(6 * closing))
+    pygame.draw.circle(screen, BONE, at, (30 + 6 * math.sin(done * 30)) / camera.view, 3)
+    frame = assets.sheet(*player_art(player.character.key, player.gun.spec.key))[0][STANDING]
+    height = (1 - done) ** 2  # fast at first, settling into place
+    picture = pygame.transform.rotozoom(frame, -math.degrees(player.angle), (1 + 1.8 * height) / camera.view)
+    picture.set_alpha(round(255 * min(1.0, done * 1.5)))
+    screen.blit(picture, picture.get_rect(center=(at.x, at.y - 160 * height / camera.view)))
+    draw_text(screen, "BACK IN THE FIGHT", 44, (MIDDLE, 170), SICK, face="title")
+
+
 def settled(world) -> bool:
     """May the end screen be acted on yet? A won quest plays out first."""
     return not world.won or world.outro >= config.OUTRO_DONE
@@ -160,7 +196,7 @@ def draw_result(screen: pygame.Surface, mouse: tuple, world, place: str, total: 
         y = 296 + i * 44
         draw_text(screen, label, 28, (MIDDLE - 200, y), DIM, "midleft")
         draw_text(screen, value, 34, (MIDDLE + 200, y), BONE, "midright", "title")
-    draw_text(screen, f"{total} dog tags saved for survivors", 22, (MIDDLE, 476), AMBER)
+    draw_text(screen, f"{total} dog tags saved", 22, (MIDDLE, 476), AMBER)
     if settled(world):
         button(screen, AGAIN, again, "primary", mouse)
         button(screen, TITLE, "Change location  (Esc)", "plain", mouse)

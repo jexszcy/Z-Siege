@@ -20,6 +20,21 @@ AMBER = (238, 170, 66)
 SICK = (150, 198, 80)
 ARMOR = (112, 164, 206)
 
+DOUBLE_CLICK_MS = 400
+
+
+class Clicks:
+    """Everything that costs something is bought with a double click, so a stray click spends nothing."""
+
+    def __init__(self) -> None:
+        self._last = (None, -10_000)
+
+    def twice(self, what: object, now: int) -> bool:
+        last, when = self._last
+        double = what == last and now - when <= DOUBLE_CLICK_MS
+        self._last = (None, now) if double else (what, now)  # a triple click must not buy twice
+        return double
+
 
 @lru_cache(maxsize=512)
 def render(message: str, size: int, color: tuple, face: str = "body") -> pygame.Surface:
@@ -94,7 +109,8 @@ def draw_stars(screen: pygame.Surface, left: float, middle: float, filled: int, 
              middle - math.cos(k * math.pi / 5) * (size if k % 2 == 0 else size * 0.45))
             for k in range(10)
         ]
-        pygame.draw.polygon(screen, AMBER if i < filled else (86, 78, 60), points)
+        second = i < filled - config.MAX_STARS  # the second set paints over the first
+        pygame.draw.polygon(screen, ALERT if second else AMBER if i < filled else (86, 78, 60), points)
 
 
 @lru_cache(maxsize=256)  # screens ask every frame, and measuring text is slow

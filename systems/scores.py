@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from systems.profile import path
+from systems.quests import QUESTS
 
 FIELDS = ("name", "theme", "mode", "won", "wave", "kills", "seconds", "tags", "money", "players")
 # survival is about how far you got, a quest about how fast you finished it
@@ -34,7 +35,7 @@ def best(mode: int, limit: int = 10) -> list[dict]:
     try:
         with closing(_open()) as db:
             db.row_factory = sqlite3.Row
-            rows = db.execute(f"SELECT * FROM runs WHERE mode = ? ORDER BY {ORDER[mode > 0]}, id LIMIT ?",
+            rows = db.execute(f"SELECT * FROM runs WHERE mode = ? ORDER BY {ORDER[mode in QUESTS]}, id LIMIT ?",
                               (mode, limit)).fetchall()
             return [dict(row) for row in rows]
     except (sqlite3.Error, OSError) as error:
@@ -52,4 +53,4 @@ def record(**run) -> bool:
         print(f"could not save the run to {file()}: {error}")
         return False
     top = best(run["mode"], 1)
-    return bool(top) and top[0]["id"] == added and (run["won"] or not run["mode"])
+    return bool(top) and top[0]["id"] == added and (run["won"] or run["mode"] not in QUESTS)

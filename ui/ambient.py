@@ -39,6 +39,7 @@ def _puff(radius: int, colour: tuple, alpha: int) -> pygame.Surface:
 def _frame(sheet: str, index: int, size: int) -> pygame.Surface:
     frames = assets.image(f"sprites/{sheet}.png")
     cell = frames.get_height()
+    index %= frames.get_width() // cell
     return pygame.transform.smoothscale(frames.subsurface((index * cell, 0, cell, cell)), (size, size))
 
 
@@ -58,7 +59,7 @@ def _cloud(screen: pygame.Surface, pos: Vector2, radius: float, colour: tuple, a
 def fire(screen, pos, t, p):
     _shine(screen, pos, 90, (int(110 + 30 * math.sin(t * 9 + p * 20)), 62, 18))
     for i, (dx, dy, size) in enumerate(((0, 0, 66), (-24, 10, 42), (22, 12, 46))):
-        image = _frame("fire", int(t * 11 + p * 7 + i * 2) % 5, size)
+        image = _frame("fire", int(t * 18 + p * 12 + i * 4), size)
         screen.blit(image, image.get_rect(midbottom=(pos.x + dx, pos.y + dy + size * 0.35)))
     for i in range(5):  # smoke leaning downwind
         k = (t * 0.3 + p + i / 5) % 1
@@ -74,7 +75,7 @@ def wreck(screen, pos, t, p):
     """A car going up: the engine end roars, the cabin catches."""
     _shine(screen, pos + Vector2(-50, 0), 140, (int(100 + 34 * math.sin(t * 8 + p * 20)), 52, 14))
     for i, (dx, dy, size) in enumerate(((-66, 4, 104), (-38, -16, 68), (-30, 24, 60), (26, -2, 76), (52, 12, 46))):
-        image = _frame("fire", int(t * 11 + p * 7 + i * 2) % 5, size)
+        image = _frame("fire", int(t * 18 + p * 12 + i * 4), size)
         screen.blit(image, image.get_rect(midbottom=(pos.x + dx, pos.y + dy + size * 0.35)))
     for i in range(7):  # a tall dirty column
         k = (t * 0.28 + p + i / 7) % 1
@@ -137,7 +138,8 @@ def fog(screen, pos, t, p):
 def grave(screen, pos, t, p):
     """Someone digs their way up, gives up, and slides back."""
     k = (t / 8 + p) % 1
-    frame = 0 if k < 0.35 else 1 if k < 0.45 else 2 if k < 0.55 else 3 if k < 0.82 else 2 if k < 0.9 else 1
+    out = max(0.0, min(1.0, (k - 0.3) / 0.3, (0.95 - k) / 0.15))  # up, a while at the top, back down
+    frame = round(out * 11)
     shake = math.sin(t * 30) * 1.5 if 0.3 < k < 0.6 else 0.0
     image = _frame("grave", frame, 104)
     screen.blit(image, image.get_rect(center=(pos.x + shake, pos.y)))

@@ -81,6 +81,8 @@ class Zombie:
         self.burn_dps = 0.0
         self.airborne = kind.fly_speed > 0
         self.summon_in = 10.0
+        self.cast = 0.0  # seconds left of the summoning gesture
+        self.rising = 0.0  # seconds left of climbing out of the ground
         self.minions: list["Zombie"] = []
         self.charge = "ready"  # ready, windup, charging, recover
         self.charge_timer = 0.0
@@ -91,8 +93,26 @@ class Zombie:
         self.boss = None  # systems.bosses.Boss
         self.introduced = False  # its banner has been shown
         self.raged = False
+        self.mad = False  # came on a rage wave
+        self.roam = 0.0  # seconds until a wanderer turns again
         self.haste = 1.0  # > 1 once a boss is enraged
         self.timers: dict[str, float] = {}  # seconds until each boss trick is ready
         self.slam = 0.0  # seconds left of a slam's warning
         self.since_hit = 0.0
         self.landing_slam = False  # a leaping boss comes down hard
+        self.dealt = 0.0  # damage not yet shown as a number
+        self.dealt_crit = False
+        self.dealt_wait = 0.0  # seconds until the next number
+        self.slow = 0.0  # seconds still slowed
+        self.slow_by = 1.0  # the share of its pace it keeps meanwhile
+
+    def slow_down(self, keep: float, seconds: float) -> None:
+        """The strongest slow wins. A boss feels half of it."""
+        if self.boss:
+            keep = 1 - (1 - keep) / 2
+        self.slow_by = min(keep, self.slow_by if self.slow > 0 else 1.0)
+        self.slow = max(self.slow, seconds)
+
+    @property
+    def pace(self) -> float:
+        return self.slow_by if self.slow > 0 else 1.0

@@ -15,7 +15,7 @@ from pygame import Vector2
 
 import config
 import version
-from systems import items, net, throwables
+from systems import companions, items, net, throwables
 from systems.characters import BY_NAME
 from systems.profile import clean_name
 from systems.quests import MODES
@@ -65,6 +65,12 @@ def _gun(value) -> int:
     return value
 
 
+def _slot(value) -> int:
+    if type(value) is not int or not 0 <= value < companions.MOST:
+        raise ValueError("no such companion")
+    return value
+
+
 def _key(table: dict):
     def check(value) -> str:
         if value not in table:
@@ -74,11 +80,11 @@ def _key(table: dict):
 
 
 ARGUMENTS = {  # one check per argument of each World action
-    "reload": (), "pick_up": (), "cycle_throwable": (), "skip_break": (),
+    "reload": (), "pick_up": (), "cycle_throwable": (), "skip_break": (), "vanish": (),
     "switch": (lambda value: int(_number(value, 20)),),
     "buy_gun": (_gun,), "buy_ammo": (_gun,), "upgrade_gun": (_gun,),
     "buy_item": (_key(items.BY_KEY),), "buy_throwable": (_key(throwables.BY_KEY),),
-    "throw": (_point,),
+    "upgrade_gear": (_key(throwables.UPGRADES),), "throw": (_point,), "hand_over": (_gun, _slot),
 }
 
 

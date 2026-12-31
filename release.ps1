@@ -19,9 +19,28 @@ if ($LASTEXITCODE) { throw 'Tests failed.' }
 .\build.ps1
 if ($LASTEXITCODE) { throw 'Build failed.' }
 
-$zip = "dist\Guntroller-v$version.zip"
-Compress-Archive -Path dist\Guntroller -DestinationPath $zip -Force  # the updater expects a Guntroller\ folder
+$zip = "dist\Z-Siege-v$version.zip"
+Compress-Archive -Path dist\Z-Siege -DestinationPath $zip -Force  # the updater expects a Z-Siege\ folder
 $notes = "dist\notes.md"
 Set-Content $notes $entry.Groups[1].Value.Trim() -Encoding utf8
 gh release create "v$version" $zip --target main --title "v$version" --notes-file $notes
 if ($LASTEXITCODE) { throw 'gh release create failed.' }
+
+# v1.0.0 only looks under the old name, for a zip holding Guntroller\Guntroller.exe. It gets the same
+# build there; once updated it follows the new name. Every release goes to both.
+$old = 'jexszcy/guntroller'
+$ErrorActionPreference = 'Continue'  # gh writes to stderr when the repository is missing
+$there = gh api "repos/$old" --jq .full_name 2>$null  # the new name while GitHub is still redirecting
+$ErrorActionPreference = 'Stop'
+if ($there -ne $old) {
+    gh repo create $old --public --add-readme --description 'Renamed to Z-Siege. These releases update old installs.'
+    if ($LASTEXITCODE) { throw 'gh repo create failed.' }
+}
+Remove-Item dist\bridge -Recurse -Force -ErrorAction SilentlyContinue
+New-Item dist\bridge -ItemType Directory | Out-Null
+Copy-Item dist\Z-Siege dist\bridge\Guntroller -Recurse
+Copy-Item dist\bridge\Guntroller\Z-Siege.exe dist\bridge\Guntroller\Guntroller.exe
+$bridge = "dist\bridge\Guntroller-v$version.zip"
+Compress-Archive -Path dist\bridge\Guntroller -DestinationPath $bridge -Force
+gh release create "v$version" $bridge --repo $old --title "v$version" --notes-file $notes
+if ($LASTEXITCODE) { throw 'Release under the old name failed.' }

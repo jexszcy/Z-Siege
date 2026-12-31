@@ -10,6 +10,11 @@ from entities.zombie import KINDS, ZombieKind
 
 EVERY = 10  # waves
 
+# survival's difficulties: (health, speed, damage)
+SURVIVAL = ((1.0, 1.0, 1.0), (1.2, 1.12, 1.25), (1.45, 1.22, 1.5))
+BOOST = (1.0, 1.3, 1.5)  # all three again, by difficulty, in survival and quests alike
+BOOST_SPEED = 185.0  # px/s the boost never pushes a boss past: a survivor does 170
+
 RAGE_AT = 0.35  # share of health left
 RAGE_SPEED = 1.6
 RAGE_DAMAGE = 1.5

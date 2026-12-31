@@ -43,8 +43,8 @@ def _wave(screen: pygame.Surface, world: World) -> None:
         title, note = f"WAVE {world.wave}", f"{world.remaining} zombies left"
         if world.boss_due:
             note += "  ·  boss coming"
-        if waves.tier(world.wave):
-            title += f"  ·  RAGE {waves.tier(world.wave)}"
+        if waves.rage(world.wave):
+            title += f"  ·  RAGE {waves.rage(world.wave)}"
     else:
         title = f"WAVE {world.wave + 1} IN {math.ceil(world.break_left)}s"
         note = "Space: start now    B: shop"
@@ -63,7 +63,8 @@ def _gun(screen: pygame.Surface, world: World) -> None:
 
     low = gun.rounds <= gun.mag // 4
     reserve = "∞" if gun.reserve is None else str(gun.reserve)
-    spare = draw_text(screen, f"/ {reserve}", 28, (GUN.right - 16, GUN.y + 50), DIM, "midright")
+    spare = draw_text(screen, "belt" if gun.beltfed else f"/ {reserve}", 28, (GUN.right - 16, GUN.y + 50), DIM,
+                      "midright")
     draw_text(screen, str(gun.rounds), 56, (spare.left - 8, GUN.y + 42),
               ALERT if gun.rounds == 0 else AMBER if low else BONE, "midright", "title")
     if gun.reloading:
@@ -71,8 +72,8 @@ def _gun(screen: pygame.Surface, world: World) -> None:
         draw_bar(screen, (GUN.right - 136, GUN.y + 94, 120, 6), 1 - gun.reload_left / gun.reload_total, AMBER)
     elif gun.rounds == 0 and gun.reserve == 0:
         draw_text(screen, "Out of ammo: B to buy", 21, (GUN.right - 16, GUN.y + 90), ALERT, "midright")
-    elif low:
-        draw_text(screen, "Right click to reload", 19, (GUN.right - 16, GUN.y + 90), AMBER, "midright")
+    elif low and not gun.beltfed:
+        draw_text(screen, "R to reload", 19, (GUN.right - 16, GUN.y + 90), AMBER, "midright")
 
 
 def _slots(screen: pygame.Surface, world: World) -> None:
@@ -98,7 +99,7 @@ def _throwable(screen: pygame.Surface, world: World) -> None:
     screen.blit(picture, picture.get_rect(center=(rect.x + 34, rect.centery)))
     draw_text(screen, f"{throwables.BY_KEY[player.throw_kind].name}  x{count}", 22, (rect.x + 66, rect.y + 18),
               BONE, "midleft")
-    draw_text(screen, "G use    F switch", 19, (rect.x + 66, rect.y + 40), DIM, "midleft")
+    draw_text(screen, "R-click use  F switch", 19, (rect.x + 66, rect.y + 40), DIM, "midleft")
 
 
 def _boss_bar(screen: pygame.Surface, world: World) -> None:
@@ -118,13 +119,12 @@ def _boss_bar(screen: pygame.Surface, world: World) -> None:
 def _rage_banner(screen: pygame.Surface, world: World) -> None:
     """Say what just changed, the first seconds of every fifth wave."""
     wave = world.wave
-    if world.quest or not (world.in_wave and world.wave_time < 4.0 and waves.tier(wave) > waves.tier(max(1, wave - 1))):
+    if world.quest or not (world.in_wave and world.wave_time < 4.0 and waves.rage(wave)):
         return
-    gained = [round((scale(wave) / scale(wave - 1) - 1) * 100)
-              for scale in (waves.hp_scale, waves.speed_scale, waves.damage_scale)]
-    draw_text(screen, f"RAGE {waves.tier(wave)}", 64, (config.WIDTH // 2, 150), RAGE_COLOURS[min(waves.tier(wave), 3)],
+    gained = [round((more - 1) * 100) for more in waves.RAGE_WAVE]
+    draw_text(screen, f"RAGE {waves.rage(wave)}", 64, (config.WIDTH // 2, 150), RAGE_COLOURS[min(waves.rage(wave), 3)],
               face="title")
-    draw_text(screen, "Zombies: +{}% health   +{}% speed   +{}% damage".format(*gained), 30,
+    draw_text(screen, "This wave: +{}% speed   +{}% damage   +{}% attack rate".format(*gained), 30,
               (config.WIDTH // 2, 200), BONE)
     draw_text(screen, "They cut you off and lunge. Sidestep the crouch.", 24, (config.WIDTH // 2, 232), AMBER)
 
@@ -137,6 +137,13 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
     _slots(screen, world)
     _throwable(screen, world)
     _boss_bar(screen, world)
+    if world.player.vanisher:
+        wait = world.player.vanish_wait
+        draw_text(screen, f"V: vanish in {math.ceil(wait)}s" if wait else "V: vanish ready", 22,
+                  (20, VITALS.bottom + 16), BONE if wait else ARMOR, "midleft")
+    if world.player.ghost:
+        draw_text(screen, f"INVISIBLE  {math.ceil(world.player.ghost)}", 28, (config.WIDTH // 2, config.HEIGHT // 2 - 90),
+                  ARMOR, face="title")
     escape = "menu" if len(world.players) > 1 else "pause"
     draw_text(screen, f"B shop    Esc {escape}    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
 

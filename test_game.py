@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-os.environ["GUNTROLLER_SAVE"] = str(Path(tempfile.mkdtemp()) / "save.json")  # never the real progress
+os.environ["ZSIEGE_SAVE"] = str(Path(tempfile.mkdtemp()) / "save.json")  # never the real progress
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
 
@@ -269,7 +269,7 @@ def test_hurt_and_death() -> None:
     world = new_world()
     zombie = world.spawn("brute", world.player.pos)
     run(world, 1.5)
-    assert world.player.hp == config.PLAYER_HP - KINDS["brute"].damage
+    assert world.player.hp == config.PLAYER_HP - zombie.damage  # the difficulty scales the bite
     world.damage_zombie(zombie, 1e6)
     world.zombies.clear()
     run(world, config.REGEN_DELAY + config.PLAYER_HP / config.REGEN_RATE)
@@ -359,17 +359,19 @@ def test_star_upgrades() -> None:
     assert not world.upgrade_gun(PISTOL), "no money"
     world.money = 100_000
     prices = []
-    while gun.upgrade_price:
+    while gun.stars < config.MAX_STARS:
         prices.append(gun.upgrade_price)
         assert world.upgrade_gun(PISTOL)
     assert gun.stars == 5 and gun.damage_scale == 2.0 and prices == sorted(prices)
-    assert not world.upgrade_gun(PISTOL)
 
     zombie = world.spawn("brute", world.player.pos + Vector2(80, 0))
     zombie.pos.update(world.player.pos + Vector2(80, 0))
     before = zombie.hp
     run(world, 0.1, aim=zombie.pos, fire_pressed=True)
     assert before - zombie.hp == 2 * WEAPONS[PISTOL].damage
+    while gun.upgrade_price:  # the second set of stars
+        assert world.upgrade_gun(PISTOL)
+    assert gun.stars == config.TOP_STARS and gun.damage_scale > 2.0 and not world.upgrade_gun(PISTOL)
 
     def burst(spec) -> float:
         return spec.damage * spec.pellets / spec.interval
@@ -426,7 +428,9 @@ def test_shop_double_click() -> None:
 
     money = world.money
     view.click(BUY_RECT.center, 9500)
-    assert world.player.owned("MP5K").stars == 3 and world.money < money, "the button buys in one click"
+    assert world.player.owned("MP5K").stars == 2, "one click on the button buys nothing"
+    view.click(BUY_RECT.center, 9550)
+    assert world.player.owned("MP5K").stars == 3 and world.money < money, "double click on the button buys"
     assert not view.click(CLOSE_RECT.center, 9600)
 
     # Cards never overlap, and the keyboard reaches every one of them.
@@ -525,12 +529,12 @@ def still(world: World, seconds: float, **controls) -> None:
     run(world, seconds, **{"aim": world.player.pos + Vector2(500, 0), **controls})
 
 
-def test_wave_refills_health() -> None:
+def test_wave_patches_up() -> None:
     world = new_world()
     world.player.hp = 12
     world.break_left = 0
     world.update(DT, Controls())
-    assert world.in_wave and world.player.hp == world.player.max_hp
+    assert world.in_wave and world.player.hp < world.player.max_hp
     world.queue.clear()
     world.zombies.clear()
     money = world.money
@@ -554,12 +558,11 @@ def test_toughness_steps() -> None:
     for wave in range(1, 30):
         assert waves.hp_scale(wave + 1) > waves.hp_scale(wave)
         assert waves.speed_scale(wave + 1) >= waves.speed_scale(wave)
-    assert waves.hp_scale(6) - waves.hp_scale(5) > 2 * (waves.hp_scale(5) - waves.hp_scale(4)), "a step every 5"
     assert waves.speed_scale(100) == 1.6 and waves.damage_scale(100) == 2.25, "not absurd"
-    for wave in (6, 11, 16):  # each rage level is one you can feel
-        assert waves.hp_scale(wave) / waves.hp_scale(wave - 1) > 1.25
-        assert waves.speed_scale(wave) - waves.speed_scale(wave - 1) > 0.1
-        assert waves.damage_scale(wave) - waves.damage_scale(wave - 1) >= 0.25
+    for wave in range(2, 18):  # everything grows every wave, until speed reaches its cap
+        assert waves.speed_scale(wave) > waves.speed_scale(wave - 1)
+        assert waves.damage_scale(wave) > waves.damage_scale(wave - 1)
+    assert [waves.rage(w) for w in (4, 5, 6, 10)] == [0, 1, 0, 2]
     world = new_world()
     world.wave = 11
     assert world.spawn("runner", world.player.pos).speed > config.PLAYER_SPEED, "late runners catch a plain runner"
@@ -634,6 +637,33 @@ def test_summoner() -> None:
     assert len([m for m in summoner.minions if not m.dead]) == 2
     endure(world, 2)
     assert len(summoner.minions) == 3, "resummons ten seconds after a loss"
+
+
+def test_skeleton_rises_and_every_frame_exists() -> None:
+    """A called skeleton digs out before it moves, and no state asks a sheet for a frame it does not have."""
+    from engine import asset_manager as assets
+    from ui.world_view import player_art, zombie_art, zombie_frame
+
+    world = new_world()
+    summoner = world.spawn("summoner", world.player.pos + Vector2(250, 0))
+    summoner.pos = world.player.pos + Vector2(250, 0)
+    summoner.summon_in = DT
+    run(world, 0.1)
+    skeleton = summoner.minions[0]
+    assert summoner.cast > 0 and skeleton.rising > 0
+    where = Vector2(skeleton.pos)
+    run(world, 0.3)
+    assert skeleton.pos.distance_to(where) < 20 and zombie_frame(skeleton)[0] == 3, "still digging"
+    run(world, 1.5)
+    assert skeleton.rising <= 0 and skeleton.pos.distance_to(where) > 20
+
+    pygame.display.get_surface() or pygame.display.set_mode((config.WIDTH, config.HEIGHT))
+    for theme in config.THEMES:
+        for kind in KINDS:
+            assert all(len(row) == 12 for row in assets.sheet(*zombie_art(theme, kind))), (theme, kind)
+    for character in characters.ROSTER:
+        for spec in WEAPONS:
+            assert len(assets.sheet(*player_art(character.key, spec.key))) == 2, (character.key, spec.key)
 
 
 def test_bolt_can_be_dodged() -> None:
@@ -719,8 +749,11 @@ def test_scene_input() -> None:
     send(scene, pygame.MOUSEBUTTONUP, button=1, pos=(900, 360))
     assert gun.rounds == 14, "left click fires"
     assert scene.world.player.flash > 0, "and shows a muzzle flash"
+    send(scene, pygame.KEYDOWN, key=pygame.K_r)
+    assert gun.reloading, "R reloads"
+    scene.world.player.throwables["frag"], scene.world.player.throw_kind = 1, "frag"
     send(scene, pygame.MOUSEBUTTONDOWN, button=3, pos=(900, 360))
-    assert gun.reloading, "right click reloads"
+    assert not scene.world.player.throwables["frag"], "right click throws"
 
     scene.world.money = 5000
     send(scene, pygame.KEYDOWN, key=pygame.K_b)
@@ -829,13 +862,13 @@ def test_equipment() -> None:
         assert not world.buy_item(key), "five stars is the most"
     assert abs(player.view - 1.35) < 1e-9
     gun = player.gun
-    assert gun.spread_scale == 0.5 and gun.mag == 26  # 15 * 1.75
+    assert gun.spread_scale == 0.5 and gun.mag == 25  # 15 + 5 * 2
     gun.rounds = 0
     assert gun.start_reload()
     tick(gun, gun.reload_total + 0.1)
-    assert gun.rounds == 26, "the bigger magazine fills"
+    assert gun.rounds == 25, "the bigger magazine fills"
     assert world.buy_gun(SNIPER), "a gun bought later gets the same fittings"
-    assert player.gun.spread_scale == 0.5 and player.gun.mag == 9
+    assert player.gun.spread_scale == 0.5 and player.gun.mag == 10  # 5 + 5 * 1
     assert abs(player.view - config.VIEW_MAX) < 1e-9, "the sniper's own scope adds to it"
     world.switch(-1)
     assert abs(player.view - 1.35) < 1e-9, "only while it is in hand"
@@ -923,6 +956,63 @@ def test_grenades() -> None:
     assert not world.pools and abs(burnt - 70 * throwables.FIRE_TIME) < 5, burnt
 
 
+def test_bought_barricades_and_gear_bag() -> None:
+    world = new_world()
+    world.money = 100_000
+    default = world.barricades[0]
+    world.player.pos.update(default.rect.center)
+    assert not world.pick_up() and default in world.barricades, "the map's own stay put"
+    open_ground(world)
+    assert world.buy_throwable("barricade")
+    world.player.throw_kind = "barricade"
+    before = len(world.barricades)
+    aim = world.player.pos + Vector2(200, 0)
+    assert world.throw(aim) and len(world.barricades) == before + 1
+    mine = world.barricades[-1]
+    cell = mine.cells[0]
+    centre = world.map.centre(cell)
+    assert world.blocked(centre, 16, world.player.pos), "zombies cannot walk through it"
+    assert not world.blocked(centre, 16, world.player.pos, planks=False), "players climb it"
+    mine.damage(40)
+    assert not world.pick_up() and mine in world.barricades, "repair first"
+    run(world, 3, repair=True)
+    assert mine.hp == config.BARRICADE_HP
+    assert world.pick_up() and mine not in world.barricades and cell not in world.barricade_at
+    assert not world.blocked(centre, 16, world.player.pos) and world.player.throwables["barricade"] == 1
+
+    for _ in range(throwables.CARRY_MAX - 1):
+        assert world.buy_throwable("barricade")
+    assert not world.buy_throwable("barricade")
+    assert world.buy_item("pouch")
+    assert world.buy_throwable("barricade") and world.buy_throwable("barricade")
+    assert not world.buy_throwable("barricade") and world.owned_count("barricade") == throwables.CARRY_MAX + 2
+
+
+def test_magazines_grow_per_gun() -> None:
+    sizes = {}
+    for spec in WEAPONS:
+        gun = Gun(spec)
+        sizes[spec.key] = [gun.mag]
+        for gun.mag_level in range(1, 6):
+            sizes[spec.key].append(gun.mag)
+    assert sizes["lmg"] == [100, 150, 200, 250, 300, 350]
+    assert sizes["pistol"] == [15, 17, 19, 21, 23, 25]
+    assert sizes["rpg"] == [1] * 6
+    world = new_world()
+    world.money = 100_000
+    assert world.buy_item("magazine") and world.buy_gun([w.key for w in WEAPONS].index("lmg"))
+    assert world.player.gun.mag == 150, "a gun bought later gets the bigger magazine too"
+
+
+def test_less_free_health() -> None:
+    world = new_world()
+    world.player.hp = 20
+    world.break_left = 0
+    world.update(DT, Controls())
+    assert abs(world.player.hp - 20 - config.PLAYER_HP * config.WAVE_HEAL) < 0.1, "a wave no longer heals in full"
+    assert config.PLAYER_HP / config.REGEN_RATE > 60, "resting is slow"
+
+
 def test_wire_and_repair_all() -> None:
     world = new_world()
     world.money = 100_000
@@ -932,7 +1022,7 @@ def test_wire_and_repair_all() -> None:
     assert world.buy_item("fixall") and all(b.hp == config.BARRICADE_HP for b in world.barricades)
 
     here = open_ground(world)
-    for _ in range(throwables.CARRY_MAX):
+    while world.player.throwables.get("wire", 0) < throwables.CARRY_MAX:  # sold in pairs
         assert world.buy_throwable("wire")
     world.player.throw_kind = "wire"
     assert world.throw(here) and not world.throw(here), "rolls do not stack"
@@ -1003,14 +1093,16 @@ def test_survivors_and_save() -> None:
     assert all(c.price == sum(characters.TRAITS[t].cost for t in c.traits) > 0 for c in characters.ROSTER[1:])
 
     tank = World(GameMap("forest", seed=1), seed=1, character="juggernaut")
-    assert tank.player.armor == tank.player.max_armor == 2 * config.ARMOR_POINTS and tank.player.hp == 200
+    assert tank.player.armor == tank.player.max_armor == tank.player.hp == tank.player.max_hp == 260
     bomber = World(GameMap("forest", seed=1), seed=1, character="demolitionist")
-    bomber.skip_break()
-    bomber.update(DT, Controls())
-    assert bomber.player.throwables == {"frag": 2, "cluster": 1, "mine": 2}
-    assert World(GameMap("forest", seed=1), seed=1, character="marksman").player.gun.spec.key == "sniper"
+    assert bomber.player.throwables == {"frag": 5, "cluster": 5, "mine": 5} and bomber.player.gun.spec.key == "rpg"
+    sharp = World(GameMap("forest", seed=1), seed=1, character="marksman")
+    assert sharp.player.gun.spec.key == "sniper"
+    sharp.act(0, "vanish")
+    sharp.update(DT, Controls(aim=sharp.player.pos + Vector2(100, 0), fire_pressed=True))
+    assert sharp.player.ghost and sharp.bullets[0].crit and not sharp.touchable()
 
-    Path(os.environ["GUNTROLLER_SAVE"]).write_text("{not json")
+    Path(os.environ["ZSIEGE_SAVE"]).write_text("{not json")
     profile = Profile.load()
     assert profile.tags == 0 and profile.chosen == "survivor"
     gunslinger = by_key["gunslinger"]
@@ -1027,7 +1119,8 @@ def test_survivors_and_save() -> None:
     roster = title.next
     assert isinstance(roster, RosterScene)
     roster.draw(screen)
-    roster.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=survivor_card(2).center))
+    for _ in range(2):
+        roster.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=survivor_card(2).center))
     assert roster.message and Profile.load().chosen == "gunslinger", "cannot afford it"
     roster.draw(screen)
     scene = PlayScene(TitleScene, "forest")
@@ -1046,7 +1139,7 @@ def test_survivors_and_save() -> None:
 def release(tag: str, repo: str = "o/g") -> dict:
     ours = f"https://github.com/{repo}/releases"
     return {"tag_name": tag, "html_url": f"{ours}/tag/{tag}", "body": "- more zombies",
-            "assets": [{"browser_download_url": f"{ours}/download/{tag}/Guntroller-{tag}.zip"}]}
+            "assets": [{"browser_download_url": f"{ours}/download/{tag}/Z-Siege-{tag}.zip"}]}
 
 
 def test_update_check() -> None:
@@ -1078,9 +1171,9 @@ def test_update_prompt() -> None:
 def test_update_package() -> None:
     folder = Path(tempfile.mkdtemp())
     with zipfile.ZipFile(folder / "update.zip", "w") as zipped:
-        zipped.writestr("Guntroller/Guntroller.exe", "new")
+        zipped.writestr("Z-Siege/Z-Siege.exe", "new")
     new = updates.stage(folder / "update.zip")
-    assert (new / "Guntroller.exe").read_text() == "new"
+    assert (new / "Z-Siege.exe").read_text() == "new"
     assert "o''brien" in updates.swap_command(new, folder / "o'brien", 1), "quotes are escaped"
 
 
@@ -1115,7 +1208,7 @@ def test_coop_world() -> None:
     assert one.money < bag and one.throwables["frag"] and world.player is one
     world.break_left = 0.0
     world.update(DT, Controls(), Controls())
-    assert two.hp == two.max_hp, "the next wave gets the fallen back up"
+    assert two.hp >= two.max_hp / 2, "the next wave gets the fallen back up"
 
     world.leave(1)
     world.in_wave, world.break_left = False, 0.0
@@ -1209,6 +1302,7 @@ def test_quest_maps() -> None:
         reach = flow_field(plan.start, plan.cols, plan.rows, game_map.walls, {})
         wanted = [plan.goal, *plan.spots] if theme != "warehouse" else []
         assert all(c in reach for c in wanted), (theme, level, seed)
+        assert theme != "hospital" or set(plan.spots) - plan.indoor, "the yard can be reached"
         world = World(game_map, seed=seed, team=("survivor",) * 4)
         for player in world.players:
             assert not world.blocked(player.pos, config.PLAYER_RADIUS, player.pos, planks=False), (theme, level)
@@ -1224,13 +1318,10 @@ def test_quest_maps() -> None:
 def test_maze_dead_ends() -> None:
     def dead_ends(level: int) -> int:
         game_map = GameMap("graveyard", seed=5, level=level)
-        left, top = min(game_map.layout.interior)
         count = 0
-        for i in range(18):
-            for j in range(13):
-                x, y = left + i * 4, top + j * 4
-                ways = sum((x + dx, y + dy) not in game_map.walls for dx, dy in ((3, 1), (-1, 1), (1, 3), (1, -1)))
-                count += ways == 1
+        for x, y in game_map.plan.squares:
+            ways = sum((x + dx, y + dy) not in game_map.walls for dx, dy in ((3, 1), (-1, 1), (1, 3), (1, -1)))
+            count += ways == 1
         return count
 
     few, some, all_of_them = dead_ends(0), dead_ends(1), dead_ends(2)
@@ -1243,7 +1334,7 @@ def test_quests_can_be_won() -> None:
             world = quest_world(theme, level)
             run(world, 0.5)
             play_quest(world)
-            assert world.won and world.over and world.tags >= 60, theme
+            assert world.won and world.over and world.tags >= 30, theme
 
 
 def test_quest_rules() -> None:
@@ -1290,7 +1381,7 @@ def test_quest_hordes() -> None:
     for _ in range(int(60 / DT)):
         world.player.hp = world.player.max_hp
         world.update(DT, Controls())
-    assert 8 <= len(world.zombies) <= 55
+    assert 8 <= len(world.zombies) <= waves.MOST_ALIVE
     assert min(z.pos.distance_to(world.player.pos) for z in world.zombies) < 600, "they find you"
     world.quest.done = 45
     world.update(DT, Controls())
@@ -1582,7 +1673,7 @@ def test_names() -> None:
 def test_zerotier_addresses_and_setup() -> None:
     assert zerotier.NETWORK == "ffba08ba08000000" and len(zerotier.NETWORK) == 16
     assert zerotier.host_address("89e92ceee5") == "fcf7:ba08:ba89:e92c:eee5::1"
-    script = zerotier.setup_script(Path("C:/Users/O'Brien/zerotier.token"), Path("C:/Games/My Game/Guntroller.exe"))
+    script = zerotier.setup_script(Path("C:/Users/O'Brien/zerotier.token"), Path("C:/Games/My Game/Z-Siege.exe"))
     assert '"' not in script, "it travels inside double quotes"
     assert "O''Brien" in script and "-Program 'C:" in script and "Get-AuthenticodeSignature" in script
     calls = []
@@ -1697,6 +1788,42 @@ def test_update_gives_up() -> None:
         title.draw(screen)
     finally:
         updates.current = saved
+
+
+def test_starting_gear_and_buy_back() -> None:
+    Path(os.environ["ZSIEGE_SAVE"]).unlink(missing_ok=True)
+    profile = Profile.load()
+    profile.bank(1000)
+    assert profile.stock("rifle") and profile.stock("mine") and not profile.stock("rifle")
+    assert Profile.load().loadout == {"rifle": 1, "mine": 1}
+    world = World(GameMap("forest", seed=1), seed=1, loadout=profile.loadout)
+    assert world.player.gun.spec.key == "rifle" and world.player.throwables == {"mine": 1}
+    profile.use_loadout()
+    assert Profile.load().loadout == {}
+
+    zombie = world.spawn("walker", world.player.pos + Vector2(40, 0))
+    world.player.hurt(1000)
+    world.act(0, "buy_back")
+    assert zombie not in world.zombies and world.player.hp == world.player.max_hp
+    world.player.hurt(1000)
+    assert world.player.hp == world.player.max_hp, "untouchable"
+
+
+def test_wire_in_pairs_and_pay() -> None:
+    Path(os.environ["ZSIEGE_SAVE"]).unlink(missing_ok=True)
+    profile = Profile.load()
+    profile.bank(1000)
+    for packed in (2, 4, 5):
+        assert profile.stock("wire") and profile.loadout["wire"] == packed
+    assert not profile.stock("wire")
+    for left in (4, 2, 0):
+        assert profile.unstock("wire") and profile.loadout.get("wire", 0) == left
+    assert profile.tags == 1000, "sold back for what they cost"
+
+    world = new_world()
+    world.money = 1000
+    assert world.buy_throwable("wire") and world.player.throwables["wire"] == 2
+    assert waves.thrift(1) == 1.0 and waves.thrift(20) == waves.thrift(50) == 0.5
 
 
 def main() -> None:

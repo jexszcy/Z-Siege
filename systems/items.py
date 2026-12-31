@@ -24,9 +24,11 @@ ITEMS = (
     Item("health", "Toughness", "+25 max health", (500, 900, 1400, 2000), True),
     Item("reload", "Quick hands", "Reload 15% faster", (600, 1000, 1500), True),
     Item("repair", "Tool belt", "Repair 35% faster", (300, 600, 900), True),
+    Item("pouch", "Gear bag", "Carry 2 more grenades and mines and 5 more barbed wire. Barricades stop at 3 stars.",
+         (500, 900, 1400, 2000, 2800), True),
     Item("scope", "Scope", "See 7% farther per star. Stacks with the sniper rifle.", (400, 800, 1300, 1900, 2600), True),
     Item("accuracy", "Stabiliser", "10% tighter spread per star, every gun", (400, 700, 1100, 1600, 2200), True),
-    Item("magazine", "Drum mag", "15% more rounds per star, every gun", (500, 900, 1400, 2000, 2800), True),
+    Item("magazine", "Drum mag", "Bigger magazines for every gun, by a different amount each", (500, 900, 1400, 2000, 2800), True),
     Item("fixall", "Repair all", "Every barricade on the map back to full", (500,)),
 )
 BY_KEY = {item.key: item for item in ITEMS}
@@ -41,7 +43,7 @@ def price(item: Item, player: Player, barricades: list[Barricade] = ()) -> int |
         return None
     if item.key == "armor" and player.armor >= player.max_armor:
         return None
-    if item.key == "fixall" and all(b.hp >= config.BARRICADE_HP for b in barricades):
+    if item.key == "fixall" and all(b.hp >= b.max_hp for b in barricades):
         return None
     return item.costs[0]
 
@@ -57,7 +59,7 @@ def apply(item: Item, player: Player, barricades: list[Barricade] = ()) -> None:
         player.armor = player.max_armor
     elif item.key == "fixall":
         for barricade in barricades:
-            barricade.hp = config.BARRICADE_HP
+            barricade.hp = barricade.max_hp
     elif item.key == "health":
         player.hp += 25
     elif item.key in ("accuracy", "magazine"):

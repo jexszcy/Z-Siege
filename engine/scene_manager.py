@@ -4,6 +4,7 @@ import pygame
 class Scene:
     next: "Scene | None" = None  # set this to change scenes
     typing = False  # letters are text, not shortcuts
+    ambience: str | None = "menu"  # the background loop heard here, see engine/audio.py
 
     def close(self) -> None:
         """The window is closing."""

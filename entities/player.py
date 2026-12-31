@@ -13,12 +13,18 @@ class Player:
         self.armor = 0.0
         self.max_armor = config.ARMOR_POINTS
         self.throwables: dict[str, int] = {}
+        self.worn: list[float] = []  # wear on the used rolls of wire in the bag
         self.throw_kind = "frag"  # what G throws
         self.levels: dict[str, int] = {}  # shop upgrades bought
         self.guns = [Gun(WEAPONS[0])]
         self.index = 0
         self.walk_time = 0.0
         self.since_hurt = 99.0
+        self.ghost = 0.0  # seconds left unseen and unhurt
+        self.vanisher = False  # can vanish with V
+        self.vanish_wait = 0.0  # seconds until it can again
+        self.deadeye = 0.0  # seconds left in which every shot is a double critical
+        self.boosts: dict[str, float] = {}  # the survivor's own multipliers, see systems/characters.py
         self.flash = 0.0  # muzzle flash seconds left
         self.money = 0
         self.character = None  # set by the World
@@ -27,7 +33,7 @@ class Player:
 
     @property
     def max_hp(self) -> float:
-        return config.PLAYER_HP + 25 * self.levels.get("health", 0)
+        return (config.PLAYER_HP + 25 * self.levels.get("health", 0)) * self.boosts.get("hp", 1.0)
 
     @property
     def speed(self) -> float:
@@ -45,13 +51,17 @@ class Player:
     def view(self) -> float:
         """How much wider than normal the camera sees."""
         return (1 + config.SCOPE_STEP * self.levels.get("scope", 0)
-                + (config.SNIPER_VIEW if self.gun.spec.aim_line else 0.0))
+                + ((config.SNIPER_VIEW_MAXED if self.gun.maxed else config.SNIPER_VIEW)
+                   if self.gun.spec.aim_line else 0.0))
+
+    def fit(self, gun: Gun) -> None:
+        gun.spread_scale = 1 - config.ACCURACY_STEP * self.levels.get("accuracy", 0)
+        gun.mag_level = self.levels.get("magazine", 0)
 
     def equip(self) -> None:
         """Fit the stabiliser and magazines to every gun carried."""
         for gun in self.guns:
-            gun.spread_scale = 1 - config.ACCURACY_STEP * self.levels.get("accuracy", 0)
-            gun.mag_scale = 1 + config.MAGAZINE_STEP * self.levels.get("magazine", 0)
+            self.fit(gun)
 
     @property
     def gun(self) -> Gun:
@@ -68,6 +78,8 @@ class Player:
         return True
 
     def hurt(self, amount: float) -> None:
+        if self.ghost:
+            return
         soaked = min(self.armor, amount * config.ARMOR_SOAK)
         self.armor -= soaked
         self.hp = max(0.0, self.hp - (amount - soaked))

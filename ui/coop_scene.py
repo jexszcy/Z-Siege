@@ -8,9 +8,10 @@ from collections.abc import Callable
 import pygame
 
 import config
+from engine import audio
 from engine.scene_manager import Scene
 from maps.generator import GameMap
-from systems import coop, zerotier
+from systems import coop, quests, zerotier
 from systems.world import World, heading
 from ui import cinematics, loader, overlays
 from ui.camera import Camera
@@ -27,8 +28,10 @@ class CoopPlayScene(PlayScene):
     def __init__(self, back: Callable[[], Scene], session: "coop.Host | coop.Client", start: dict,
                  backlog: list = ()) -> None:
         theme, mode = start["theme"], start["mode"]
-        game_map = GameMap(theme, seed=start["seed"], level=mode - 1 if mode else None)
-        world = World(game_map, seed=start["seed"], team=tuple(start["characters"]))
+        quest, difficulty = quests.split(mode)
+        game_map = GameMap(theme, seed=start["seed"], level=difficulty if quest else None)
+        world = World(game_map, seed=start["seed"], team=tuple(start["characters"]),
+                      difficulty=0 if quest else difficulty)
         world.local = start["you"]
         world.player = world.players[world.local]
         super().__init__(back, theme, world)
@@ -52,17 +55,16 @@ class CoopPlayScene(PlayScene):
         zerotier.leave()
 
     def _to_title(self) -> None:
+        audio.play("ui_back")
         self._abandon()
         self.session.close()
         self.next = loader.Leaving(self.back)
 
-    def _quit(self) -> None:
-        if self.quit_armed:
-            self._to_title()
-        self.quit_armed = True
-
     def _restart(self) -> None:
         self._to_title()  # a new run starts in a new lobby
+
+    def _can_buy_back(self) -> bool:
+        return False  # solo only: here the fallen get up as they always have
 
     @property
     def waiting(self) -> bool:
@@ -150,6 +152,7 @@ class CoopPlayScene(PlayScene):
             self._lose("Lost the connection to the host")
 
     def _lose(self, why: str) -> None:
+        audio.play("deny")
         self.lost = why
         self.session.close()
 

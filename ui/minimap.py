@@ -4,12 +4,12 @@ import pygame
 from pygame import Vector2
 
 import config
+from systems.quests import SIGHT
 from systems.world import World, heading
 from ui.widgets import EDGE
 
 SCALE = 4  # pixels per tile, on a map small enough for it
 ROOM = (288, 224)  # the most of the screen it takes
-SIGHT = 9  # tiles a maze map is uncovered around a player
 
 ZOMBIES = {  # kind: (colour, dot radius)
     "walker": ((120, 220, 90), 2),
@@ -73,7 +73,7 @@ class MiniMap:
         blink = pygame.time.get_ticks() % 400 < 200
         size = max(2, round(self.scale))
         for barricade in world.barricades:
-            ratio = barricade.hp / config.BARRICADE_HP
+            ratio = barricade.hp / barricade.max_hp
             colour = (235, 160, 50) if ratio > 0.5 else (230, 110, 40) if ratio > 0 else (200, 40, 40)
             if barricade.alarm and blink:
                 colour = (255, 255, 255)
@@ -81,9 +81,13 @@ class MiniMap:
                 screen.fill(colour, (self.rect.x + x * self.scale - 1, self.rect.y + y * self.scale - 1,
                                      size + 2, size + 2))
 
+        for friend in world.companions:
+            pygame.draw.circle(screen, (150, 198, 80), self.point(friend.pos), 3)
+
         for pickup in world.pickups:
             here = self.point(pickup.pos)
-            screen.fill((255, 255, 255), (here.x - 2, here.y - 2, 4, 4))
+            colour = (90, 255, 140) if pickup.kind == "med" else (255, 205, 60)
+            screen.fill(colour, (here.x - 3, here.y - 3, 6, 6))
 
         if quest := world.quest:
             for item in quest.items:

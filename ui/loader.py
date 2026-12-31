@@ -7,7 +7,6 @@ from pygame import Vector2
 
 import config
 from engine.scene_manager import Scene
-from systems import zerotier
 from systems.tasks import Task
 from ui.widgets import AMBER, BONE, INK, draw_bar, draw_text, shade, wrap
 
@@ -39,6 +38,8 @@ class Leaving(Scene):
     """Out of a co-op room, which ZeroTier can take several seconds over."""
 
     def __init__(self, then: Callable[[], Scene]) -> None:
+        from systems import zerotier  # its imports are slow, and the splash screen needs this module first
+
         self.then = then
         self.task = Task(lambda cancel: zerotier.leave())
 
@@ -51,4 +52,6 @@ class Leaving(Scene):
         draw_loader(screen, "Leaving the room...")
 
     def close(self) -> None:
+        from systems import zerotier
+
         zerotier.leave()  # the window is closing and the thread would die with it
