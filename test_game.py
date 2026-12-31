@@ -269,7 +269,7 @@ def test_hurt_and_death() -> None:
     world = new_world()
     zombie = world.spawn("brute", world.player.pos)
     run(world, 1.5)
-    assert world.player.hp == config.PLAYER_HP - KINDS["brute"].damage
+    assert world.player.hp == config.PLAYER_HP - zombie.damage  # the difficulty scales the bite
     world.damage_zombie(zombie, 1e6)
     world.zombies.clear()
     run(world, config.REGEN_DELAY + config.PLAYER_HP / config.REGEN_RATE)
@@ -359,17 +359,19 @@ def test_star_upgrades() -> None:
     assert not world.upgrade_gun(PISTOL), "no money"
     world.money = 100_000
     prices = []
-    while gun.upgrade_price:
+    while gun.stars < config.MAX_STARS:
         prices.append(gun.upgrade_price)
         assert world.upgrade_gun(PISTOL)
     assert gun.stars == 5 and gun.damage_scale == 2.0 and prices == sorted(prices)
-    assert not world.upgrade_gun(PISTOL)
 
     zombie = world.spawn("brute", world.player.pos + Vector2(80, 0))
     zombie.pos.update(world.player.pos + Vector2(80, 0))
     before = zombie.hp
     run(world, 0.1, aim=zombie.pos, fire_pressed=True)
     assert before - zombie.hp == 2 * WEAPONS[PISTOL].damage
+    while gun.upgrade_price:  # the second set of stars
+        assert world.upgrade_gun(PISTOL)
+    assert gun.stars == config.TOP_STARS and gun.damage_scale > 2.0 and not world.upgrade_gun(PISTOL)
 
     def burst(spec) -> float:
         return spec.damage * spec.pellets / spec.interval
@@ -557,7 +559,7 @@ def test_toughness_steps() -> None:
         assert waves.hp_scale(wave + 1) > waves.hp_scale(wave)
         assert waves.speed_scale(wave + 1) >= waves.speed_scale(wave)
     assert waves.speed_scale(100) == 1.6 and waves.damage_scale(100) == 2.25, "not absurd"
-    for wave in range(2, 20):  # everything grows every wave
+    for wave in range(2, 18):  # everything grows every wave, until speed reaches its cap
         assert waves.speed_scale(wave) > waves.speed_scale(wave - 1)
         assert waves.damage_scale(wave) > waves.damage_scale(wave - 1)
     assert [waves.rage(w) for w in (4, 5, 6, 10)] == [0, 1, 0, 2]
@@ -1020,7 +1022,7 @@ def test_wire_and_repair_all() -> None:
     assert world.buy_item("fixall") and all(b.hp == config.BARRICADE_HP for b in world.barricades)
 
     here = open_ground(world)
-    for _ in range(throwables.CARRY_MAX):
+    while world.player.throwables.get("wire", 0) < throwables.CARRY_MAX:  # sold in pairs
         assert world.buy_throwable("wire")
     world.player.throw_kind = "wire"
     assert world.throw(here) and not world.throw(here), "rolls do not stack"
@@ -1379,7 +1381,7 @@ def test_quest_hordes() -> None:
     for _ in range(int(60 / DT)):
         world.player.hp = world.player.max_hp
         world.update(DT, Controls())
-    assert 8 <= len(world.zombies) <= 55
+    assert 8 <= len(world.zombies) <= waves.MOST_ALIVE
     assert min(z.pos.distance_to(world.player.pos) for z in world.zombies) < 600, "they find you"
     world.quest.done = 45
     world.update(DT, Controls())
