@@ -58,7 +58,7 @@ class World:
     """
 
     ACTIONS = ("reload", "switch", "buy_gun", "buy_ammo", "upgrade_gun", "buy_item", "buy_throwable",
-               "upgrade_gear", "hand_over", "pick_up", "cycle_throwable", "throw", "skip_break")
+               "upgrade_gear", "hand_over", "pick_up", "cycle_throwable", "throw", "skip_break", "buy_back")
     PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
 
     def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
@@ -121,6 +121,10 @@ class World:
     def standing(self) -> list[Player]:
         return [p for p in self.players if p.hp > 0]
 
+    def touchable(self) -> list[Player]:
+        """Who the dead can see and hurt."""
+        return [p for p in self.standing() if not p.ghost]
+
     @property
     def money(self) -> int:
         return self.player.money
@@ -146,9 +150,9 @@ class World:
         self.player.repairing = value
 
     def act(self, who: int, name: str, *args) -> None:
-        """Do one of the things a player can press a key for. The dead only watch."""
+        """Do one of the things a player can press a key for. The dead only watch, or buy their way back."""
         viewer, self.player = self.player, self.players[who]
-        if name in self.ACTIONS and self.player.hp > 0:
+        if name in self.ACTIONS and (self.player.hp > 0) != (name == "buy_back"):
             getattr(self, name)(*args)
         self.player = viewer
 
@@ -436,6 +440,23 @@ class World:
         if not self.in_wave:
             self.break_left = 0.0
 
+    def buy_back(self) -> None:
+        """Up again where you fell: whole, unseen for a while, and the dead close by burst, bar a boss.
+        The price is the scene's business: dog tags are not part of the simulation."""
+        player = self.player
+        player.hp, player.armor = player.max_hp, player.max_armor
+        player.ghost = config.GHOST_TIME
+        player.since_hurt = 99.0
+        self.effects.append(Effect("blast", Vector2(player.pos), 0.6, data="fire", size=config.BUYBACK_BLAST))
+        self.events.append("explode")
+        for group in (self.zombies, self.born):  # born second: what the blast splits off goes too
+            for zombie in group:
+                if not (zombie.dead or zombie.boss) and zombie.pos.distance_to(player.pos) <= config.BUYBACK_BLAST \
+                        and self.wall_fraction(player.pos, zombie.pos) is None:
+                    self.damage_zombie(zombie, zombie.hp)
+        self.zombies = [z for z in self.zombies if not z.dead]
+        self.born = [z for z in self.born if not z.dead]
+
     # -- simulation ------------------------------------------------------
 
     def update(self, dt: float, *controls: Controls) -> None:
@@ -658,6 +679,7 @@ class World:
     def _update_player(self, dt: float, controls: Controls) -> None:
         player = self.player
         player.since_hurt += dt
+        player.ghost = max(0.0, player.ghost - dt)
         player.flash = max(0.0, player.flash - dt)
         if player.since_hurt > config.REGEN_DELAY:
             player.hp = min(player.max_hp, player.hp + config.REGEN_RATE * dt)
@@ -1123,7 +1145,7 @@ class World:
                         zombie.burn_dps = max(zombie.burn_dps, pool.damage)
             else:
                 pool.tick -= dt
-                inside = [p for p in self.standing() if p.pos.distance_to(pool.pos) <= pool.radius]
+                inside = [p for p in self.touchable() if p.pos.distance_to(pool.pos) <= pool.radius]
                 if pool.tick <= 0 and inside:
                     pool.tick = 0.5
                     for player in inside:
@@ -1230,7 +1252,7 @@ class World:
         radius = self._slam_radius(zombie)
         self.effects.append(Effect("slam", zombie.pos, 0.35, data=str(radius)))
         self.events.append("slam")
-        for player in self.standing():
+        for player in self.touchable():
             if player.pos.distance_to(zombie.pos) <= radius + config.PLAYER_RADIUS:
                 player.hurt(zombie.damage * 1.2)
                 self.events.append("hurt")
@@ -1297,16 +1319,26 @@ class World:
                 zombie.burn -= dt
                 self.damage_zombie(zombie, zombie.burn_dps * dt)
             if not zombie.dead:
-                alive = self.standing()
-                if not alive:
-                    break
-                self.player = min(alive, key=lambda p: p.pos.distance_squared_to(zombie.pos))  # its prey
-                self._think(zombie, dt)
+                alive = self.touchable()
+                if alive:
+                    self.player = min(alive, key=lambda p: p.pos.distance_squared_to(zombie.pos))  # its prey
+                    self._think(zombie, dt)
+                else:
+                    self._wander(zombie, dt)
             zombie.dealt_wait -= dt
             if zombie.dealt >= 1 and zombie.dealt_wait <= 0 and not zombie.dead:
                 self._number(zombie)
         self._separate()
         self.zombies = [z for z in self.zombies if not z.dead]
+
+    def _wander(self, zombie: Zombie, dt: float) -> None:
+        """Nobody in sight: it shuffles round in circles until there is."""
+        zombie.attacking = False
+        zombie.anim += dt * 0.5
+        zombie.rising = max(0.0, zombie.rising - dt)
+        if not (zombie.rising or zombie.airborne):
+            zombie.angle += zombie.flank * dt * 2
+            self.move(zombie.pos, heading(zombie.angle) * zombie.speed * 0.25 * dt, zombie.girth)
 
     def _think(self, zombie: Zombie, dt: float) -> None:
         kind, player = zombie.kind, self.player
@@ -1528,7 +1560,7 @@ class World:
         for bolt in self.bolts:
             end = bolt.pos + bolt.velocity * dt
             bolt.life -= dt
-            struck = next((p for p in self.standing()
+            struck = next((p for p in self.touchable()
                            if segment_hit(bolt.pos, end, p.pos, config.PLAYER_RADIUS + 5) is not None), None)
             safe = self.quest.sanctuary if self.quest else None
             if safe and safe.collidepoint(end):

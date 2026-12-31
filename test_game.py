@@ -1784,6 +1784,25 @@ def test_update_gives_up() -> None:
         updates.current = saved
 
 
+def test_starting_gear_and_buy_back() -> None:
+    Path(os.environ["ZSIEGE_SAVE"]).unlink(missing_ok=True)
+    profile = Profile.load()
+    profile.bank(1000)
+    assert profile.stock("rifle") and profile.stock("mine") and not profile.stock("rifle")
+    assert Profile.load().loadout == {"rifle": 1, "mine": 1}
+    world = World(GameMap("forest", seed=1), seed=1, loadout=profile.loadout)
+    assert world.player.gun.spec.key == "rifle" and world.player.throwables == {"mine": 1}
+    profile.use_loadout()
+    assert Profile.load().loadout == {}
+
+    zombie = world.spawn("walker", world.player.pos + Vector2(40, 0))
+    world.player.hurt(1000)
+    world.act(0, "buy_back")
+    assert zombie not in world.zombies and world.player.hp == world.player.max_hp
+    world.player.hurt(1000)
+    assert world.player.hp == world.player.max_hp, "untouchable"
+
+
 def main() -> None:
     pygame.init()
     pygame.display.set_mode((config.WIDTH, config.HEIGHT))

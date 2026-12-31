@@ -20,6 +20,7 @@ class Player:
         self.index = 0
         self.walk_time = 0.0
         self.since_hurt = 99.0
+        self.ghost = 0.0  # seconds left unseen and unhurt, after buying back
         self.flash = 0.0  # muzzle flash seconds left
         self.money = 0
         self.character = None  # set by the World
@@ -73,6 +74,8 @@ class Player:
         return True
 
     def hurt(self, amount: float) -> None:
+        if self.ghost:
+            return
         soaked = min(self.armor, amount * config.ARMOR_SOAK)
         self.armor -= soaked
         self.hp = max(0.0, self.hp - (amount - soaked))

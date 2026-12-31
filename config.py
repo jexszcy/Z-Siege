@@ -24,6 +24,12 @@ REGEN_RATE = 1.5  # hp/s
 WAVE_HEAL = 0.25  # share of full health a new wave gives back; the fallen get up with half
 START_MONEY = 0
 SUPPLY_RATE = 10  # shop dollars to a dog tag, for gear bought at home for one run
+BUYBACK_PRICE = 100  # dog tags for the first way back in a run; each next one costs double
+BUYBACK_TIME = 3.0  # seconds to say yes before the run is over
+BUYBACK_ARM = 0.4  # the prompt ignores input this long, so a click still going from the fight spends nothing
+BUYBACK_ANIM = 1.2  # seconds of the way back
+BUYBACK_BLAST = 170.0  # px: the dead this close burst as you land
+GHOST_TIME = 5.0  # seconds unseen and unhurt after it
 
 ARMOR_POINTS = 100.0
 ARMOR_SOAK = 0.7  # share of each hit the vest takes while it lasts

@@ -465,12 +465,14 @@ def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:
     survivor = world.character.key
     muzzle_reach = assets.meta("sprites/player.json")["muzzle"][survivor][GUN_ROWS[gun.spec.key]]
     nailing = player.repairing
+    # bought back: faint while unseen, and blinking as it wears off
+    solid = 255 if not player.ghost else 180 if player.ghost < 1 and pygame.time.get_ticks() // 100 % 2 else 90
     if nailing and f"{survivor}_repair" in assets.meta("sprites/player.json")["cell"]:
         toward = Vector2(nailing.rect.center) - player.pos  # the hammer goes to the planks, wherever the mouse is
         pos = camera.to_screen(player.pos)
         screen.blit(_shadow(23), _shadow(23).get_rect(center=pos))
         blit_turned(screen, *player_art(survivor, "repair"), 0, frame_index(world.time, HAMMER_FPS, FRAMES),
-                    math.atan2(toward.y, toward.x), pos)
+                    math.atan2(toward.y, toward.x), pos, solid)
         return
     if gun.reloading:
         row, col = 1, min(FRAMES - 1, int((1 - gun.reload_left / gun.reload_total) * FRAMES))
@@ -482,7 +484,7 @@ def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:
         _aim_line(screen, world, camera, muzzle_reach)
     screen.blit(_shadow(23), _shadow(23).get_rect(center=pos))
     kick = heading(player.angle) * -(3 + min(5, gun.spec.recoil_push)) * ZOOM * (player.flash / config.FLASH_TIME)
-    blit_turned(screen, *player_art(survivor, gun.spec.key), row, col, player.angle, pos + kick)
+    blit_turned(screen, *player_art(survivor, gun.spec.key), row, col, player.angle, pos + kick, solid)
 
     if player.flash <= 0 or gun.spec.style == "flame":
         return

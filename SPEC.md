@@ -9,6 +9,11 @@ spec (see git history), which was not the intended game.
   the title screen's pictures are read. It stays at least 1.5 s; closing, F11 and M work on it.
 - **Briefing.** A run opens on what it is for: the job, what to collect and how. Alone, Enter or a
   click starts it; in co-op the world waits 8 s.
+- **Starting gear.** From the title screen, guns and throwables can be bought with dog tags
+  (a tenth of their shop price) for the next run only. Solo only.
+- **Buy back.** On death, solo, a 3 s prompt offers full health and armor for 100 dog tags, double
+  each further time in the run. The survivor drops back in, the dead close by burst (bosses stand it),
+  and for 5 s nothing sees or hurts them.
 - **Boss introduction.** The first time a boss is on a screen, the game drops to a fifth of its
   speed for 5 s under a banner with its picture, name and tricks.
 - **Quest complete.** The remaining zombies burst one by one in slow motion, then time, kills, money

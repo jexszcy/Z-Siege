@@ -138,6 +138,9 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
     _slots(screen, world)
     _throwable(screen, world)
     _boss_bar(screen, world)
+    if world.player.ghost:
+        draw_text(screen, f"INVISIBLE  {math.ceil(world.player.ghost)}", 28, (config.WIDTH // 2, config.HEIGHT // 2 - 90),
+                  ARMOR, face="title")
     escape = "menu" if len(world.players) > 1 else "pause"
     draw_text(screen, f"B shop    Esc {escape}    M mute", 20, (config.WIDTH - 18, 24), BONE, "midright")
 

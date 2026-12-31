@@ -53,6 +53,9 @@ class PlayScene(Scene):
         self.briefing = briefing  # reading what to do; nothing moves until it is dismissed
         self.recorded = self.best = False  # this run is in the scores, and tops them
         self.started = self.ended = False  # the sounds for either end of the run have played
+        self.buybacks = 0  # this run: each one costs double the last
+        self.offer: float | None = None  # seconds left to buy back; 0 once that has been answered
+        self.rising = 0.0  # seconds of the way back still to show
         self.up = len(self.world.standing())  # who was on their feet, to hear them fall and get up
         self.next_voice = 0  # ticks before which no other zombie is heard
         self.shake = 0.0
@@ -142,8 +145,49 @@ class PlayScene(Scene):
         loader.flash("Building the map...")
         self.next = PlayScene(self.back, self.theme, level=self.level, difficulty=self.world.difficulty)
 
+    # -- buying back ------------------------------------------------------
+
+    @property
+    def down(self) -> bool:
+        """Dead, but the run may not be over yet."""
+        return bool(self.offer) or self.rising > 0
+
+    @property
+    def buyback_price(self) -> int:
+        return config.BUYBACK_PRICE * 2 ** self.buybacks
+
+    def _can_buy_back(self) -> bool:
+        return self.profile.tags >= self.buyback_price
+
+    def _downed(self, dt: float) -> None:
+        """Offer the way back to the fallen, and bring them up once it has been shown."""
+        if self.rising > 0:
+            self.rising = max(0.0, self.rising - dt)
+            if not self.rising:
+                self.offer = None
+                self.act("buy_back")
+        elif self.world.player.hp <= 0 and not self.world.won:
+            if self.offer is None:
+                self.offer = config.BUYBACK_TIME if self._can_buy_back() else 0.0
+            else:
+                self.offer = max(0.0, self.offer - dt)
+
+    def _answer(self, yes: bool) -> None:
+        if self.offer > config.BUYBACK_TIME - config.BUYBACK_ARM:
+            return
+        audio.play("ui_click" if yes else "ui_back")
+        if yes and self.profile.spend(self.buyback_price):
+            self.buybacks += 1
+            self.rising = config.BUYBACK_ANIM
+        self.offer = 0.0
+
     def _key(self, key: int) -> None:
-        if self.world.over:
+        if self.down:
+            if self.offer and key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._answer(True)
+            elif self.offer and key == pygame.K_ESCAPE:
+                self._answer(False)
+        elif self.world.over:
             if not cinematics.settled(self.world):
                 return
             if key == pygame.K_RETURN:
@@ -190,7 +234,13 @@ class PlayScene(Scene):
     def _click(self, event: pygame.event.Event) -> None:
         self.mouse.update(event.pos)
         left = event.button == 1
-        if self.world.over:
+        if self.down:
+            if left and self.offer:
+                if cinematics.YES.collidepoint(event.pos):
+                    self._answer(True)
+                elif cinematics.NO.collidepoint(event.pos):
+                    self._answer(False)
+        elif self.world.over:
             if not (left and cinematics.settled(self.world)):
                 return
             if cinematics.AGAIN.collidepoint(event.pos):
@@ -233,14 +283,15 @@ class PlayScene(Scene):
         """What follows the simulation: saving, the camera, the noise."""
         if not self.paused:
             self.shake *= max(0.0, 1 - 12 * dt)
-        if self.world.over:
-            self._record()
         if not (self.world.in_wave or self.world.quest) and (boss := bosses.for_wave(self.world.wave + 1)):
             # its sheet is big: read it during the break, not as it walks on
             assets.sheet(*zombie_art(self.theme, boss.kind.name))
         if self.world.tags > self.banked:  # saved as each wave clears, so closing the window loses nothing
             self.profile.bank(self.world.tags - self.banked)
             self.banked = self.world.tags
+        self._downed(dt)  # after banking: this wave's tags can pay for it
+        if self.world.over and not self.down:
+            self._record()
         self.view += (self.world.player.view - self.view) * min(1.0, 8 * dt)
         if abs(self.view - self.world.player.view) < 0.005:
             self.view = self.world.player.view
@@ -261,7 +312,7 @@ class PlayScene(Scene):
             if self.loadout:  # spent only now: backing out of the briefing keeps it
                 self.profile.use_loadout()
         up = len(world.standing())
-        if world.over:
+        if world.over and not self.down:
             if not self.ended:
                 self.ended = True
                 audio.play("win" if world.won else "gameover")
@@ -310,6 +361,10 @@ class PlayScene(Scene):
             cinematics.draw_briefing(screen, self.world, "Press Enter or click to start")
         elif self.world.hold > 0:
             cinematics.draw_briefing(screen, self.world, f"Starting in {math.ceil(self.world.hold)}...")
+        elif self.rising > 0:
+            cinematics.draw_rising(screen, self.world, camera, 1 - self.rising / config.BUYBACK_ANIM)
+        elif self.offer:
+            cinematics.draw_buyback(screen, self.mouse, self.offer, self.buyback_price, self.profile.tags)
         elif self.world.over:
             self._death(screen)
         elif self.shop_open:

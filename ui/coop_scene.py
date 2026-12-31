@@ -63,6 +63,9 @@ class CoopPlayScene(PlayScene):
     def _restart(self) -> None:
         self._to_title()  # a new run starts in a new lobby
 
+    def _can_buy_back(self) -> bool:
+        return False  # solo only: here the fallen get up as they always have
+
     @property
     def waiting(self) -> bool:
         return not (self.hosting or self.lost or self.world.over) and time.monotonic() - self.heard > STALL
