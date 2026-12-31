@@ -42,20 +42,20 @@ BOSS_WITHIN = 1400.0  # px: a boss walks in from no farther than this
 
 # what comes, before and after the job is 80 % done: (kind, weight)
 EARLY = (
-    (("walker", 8), ("runner", 2)),
-    (("walker", 7), ("runner", 3), ("bloater", 1)),
-    (("walker", 6), ("runner", 4), ("bloater", 1), ("brute", 1)),
+    (("walker", 6), ("runner", 3), ("bloater", 1)),
+    (("walker", 5), ("runner", 4), ("bloater", 2), ("brute", 1), ("flyer", 1)),
+    (("walker", 4), ("runner", 5), ("bloater", 2), ("brute", 2), ("flyer", 1), ("splitter", 1)),
 )
 LATE = (
-    (("walker", 4), ("runner", 4), ("flyer", 2)),
-    (("walker", 3), ("runner", 5), ("flyer", 3), ("bloater", 1), ("brute", 1), ("splitter", 1)),
-    (("walker", 2), ("runner", 6), ("flyer", 4), ("bloater", 2), ("brute", 2), ("splitter", 1),
-     ("summoner", 1), ("tanker", 1)),
+    (("walker", 3), ("runner", 4), ("flyer", 3), ("bloater", 1), ("brute", 1)),
+    (("walker", 2), ("runner", 5), ("flyer", 4), ("bloater", 2), ("brute", 2), ("splitter", 1), ("tanker", 1)),
+    (("walker", 1), ("runner", 6), ("flyer", 4), ("bloater", 3), ("brute", 3), ("splitter", 1),
+     ("summoner", 2), ("tanker", 2)),
 )
-ALIVE = (22, 45, 65)  # most at once
-HORDE = (8, 18, 26)
-HORDE_EVERY = (35.0, 22.0, 16.0)
-TRICKLE = (4.0, 2.0, 1.2)
+ALIVE = (30, 60, waves.MOST_ALIVE)  # most at once
+HORDE = (11, 25, 36)
+HORDE_EVERY = (30.0, 19.0, 14.0)
+TRICKLE = (3.0, 1.5, 0.9)
 # how much the dead gain by the end of the job: (speed, damage, health, the slow ones catch up with walkers)
 RAGE = ((0.0, 0.0, 0.0, False), (0.2, 0.5, 0.35, True), (0.3, 0.8, 0.6, True))
 RAGE_SPEED = 185.0  # px/s: rage alone never makes anything faster than this; a survivor does 170
@@ -232,9 +232,10 @@ class Quest:
         base = zombie.kind.speed
         if catch_up:  # in the end a tanker comes on as fast as a walker
             base += max(0.0, KINDS["walker"].speed - base) * rage
-        zombie.speed_scale = waves.speed_scale(wave) * (1 + speed * rage)
-        zombie.speed = min(base * zombie.speed_scale, max(RAGE_SPEED, zombie.kind.speed * waves.speed_scale(wave)))
-        zombie.damage = zombie.kind.damage * waves.damage_scale(wave) * (1 + damage * rage)
+        usual = waves.speed_scale(wave) * world.hard[2]
+        zombie.speed_scale = usual * (1 + speed * rage)
+        zombie.speed = min(base * zombie.speed_scale, max(RAGE_SPEED, zombie.kind.speed * usual))
+        zombie.damage = zombie.kind.damage * waves.damage_scale(wave) * world.hard[3] * (1 + damage * rage)
         if fresh:
             zombie.hp = zombie.max_hp = zombie.max_hp * (1 + health * rage)
 

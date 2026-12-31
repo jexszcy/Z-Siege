@@ -115,6 +115,11 @@ class World:
         self.quest = quests.create(self) if game_map.level is not None else None
 
     @property
+    def hard(self) -> tuple:
+        """(how many, health, speed, damage, dog tags) for everything but the bosses."""
+        return waves.QUEST_HARD if self.map.level is not None else waves.HARD[self.difficulty]
+
+    @property
     def over(self) -> bool:
         return self.won or not self.standing()
 
@@ -541,7 +546,7 @@ class World:
             if self.break_left <= 0:
                 self.wave += 1
                 self.in_wave = True
-                self.queue = waves.composition(self.wave, self.rng, waves.HARD[self.difficulty][0])
+                self.queue = waves.composition(self.wave, self.rng, self.hard[0])
                 self.spawn_timer = 0.0
                 self.wave_time = 0.0
                 self.boss_due = bosses.for_wave(self.wave)
@@ -556,7 +561,7 @@ class World:
             return
         self.wave_time += dt
         self.spawn_timer -= dt
-        many = waves.HARD[self.difficulty][0]
+        many = self.hard[0]
         most = min(waves.MOST_ALIVE, round(waves.max_alive(self.wave) * many))
         if self.queue and self.spawn_timer <= 0 and len(self.zombies) < most:
             self.spawn(self.queue.pop(), self.spawn_point())
@@ -566,7 +571,7 @@ class World:
                 self.spawn_boss(self.boss_due, self.spawn_point())
                 self.boss_due = None
                 return
-            self.tags += round(waves.tags(self.wave) * waves.HARD[self.difficulty][4])
+            self.tags += round(waves.tags(self.wave) * self.hard[4])
             self.pools.clear()
             self.earned += waves.clear_bonus(self.wave)
             for player in self.players:
@@ -601,7 +606,7 @@ class World:
         start = pos + Vector2(self.rng.uniform(-jitter, jitter), self.rng.uniform(-jitter, jitter))
         if not kind.fly_speed and self.blocked(start, kind.radius, start):
             start = Vector2(pos)  # never begin life wedged in a wall
-        _, health, speed, damage, _ = waves.HARD[self.difficulty]
+        _, health, speed, damage, _ = self.hard
         zombie = Zombie(kind, start, waves.hp_scale(wave) * health, waves.reward(name, wave),
                         waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage)
         if self.quest:
@@ -616,9 +621,12 @@ class World:
 
     def spawn_boss(self, boss: bosses.Boss, pos: Vector2) -> Zombie:
         wave = max(self.wave, 1)
-        _, health, speed, damage, _ = waves.HARD[self.difficulty]
-        zombie = Zombie(boss.kind, pos, waves.hp_scale(wave) * health, round(boss.kind.reward * waves.hp_scale(wave)),
-                        waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage)
+        health, speed, damage = bosses.SURVIVAL[self.difficulty]  # a quest's is 0 here: its level is the map's
+        boost = bosses.BOOST[self.difficulty if self.map.level is None else self.map.level]
+        zombie = Zombie(boss.kind, pos, waves.hp_scale(wave) * health * boost,
+                        round(boss.kind.reward * waves.hp_scale(wave)),
+                        waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage * boost)
+        zombie.speed = min(zombie.speed * boost, max(zombie.speed, bosses.BOOST_SPEED))
         zombie.boss = boss
         zombie.timers = {name: bosses.COOLDOWN.get(name, 0.0) / 2 for name in boss.abilities}
         zombie.timers["horde"] = 3.0

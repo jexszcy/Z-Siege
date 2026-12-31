@@ -7,8 +7,11 @@ from entities.zombie import KINDS
 STEP = 5  # waves between the bigger jumps
 
 
-# survival's difficulties: (how many, health, speed, damage, dog tags)
-HARD = ((1.0, 1.0, 1.0, 1.0, 1.0), (1.35, 1.2, 1.12, 1.25, 1.5), (1.7, 1.45, 1.22, 1.5, 2.0))
+# survival's difficulties: (how many, health, speed, damage, dog tags). Speed rises less than the rest:
+# at half again, runners would outrun a survivor from the third wave.
+HARD = ((1.5, 1.5, 1.1, 1.5, 1.0), (2.0, 1.8, 1.23, 1.9, 1.5), (2.55, 2.2, 1.34, 2.25, 2.0))
+QUEST_HARD = (1.3, 1.3, 1.05, 1.3, 1.0)  # the same for quests, which set their own numbers in systems/quests.py
+MORE_SPECIALS = 1.5  # times the most of each nasty kind a wave may hold
 MOST_ALIVE = 70  # on screen and off: more would cost frames on a small PC
 
 
@@ -57,13 +60,15 @@ def spawn_interval(wave: int) -> float:
 def limit(kind_name: str, wave: int) -> int | None:
     """Most of the nastier ones per wave, so a bad roll cannot make a wave hopeless."""
     first = KINDS[kind_name].first_wave
-    return {
+    if kind_name == "splitter":  # fifteen bodies each, past the cap on how many are alive: no more of them
+        return min(5, 1 + (wave - first) // 3)
+    most = {
         "flyer": min(12, 2 + (wave - first)),
-        "splitter": min(5, 1 + (wave - first) // 3),
         "summoner": min(3, 1 + (wave - first) // STEP),
         "tanker": min(5, 1 + (wave - first) // 4),
         "brute": min(8, 1 + (wave - first) // 2),
     }.get(kind_name)
+    return None if most is None else round(most * MORE_SPECIALS)
 
 
 def composition(wave: int, rng: random.Random, many: float = 1.0) -> list[str]:

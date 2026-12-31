@@ -132,7 +132,8 @@ starts again; run from source it opens the release page. Releases are made with 
   mist (forest); flickering lamps, sparking cables and drips (hospital); hands clawing out of graves, wisps
   and fog (graveyard); bubbling barrels, steam vents, a turning beacon and sparks (warehouse). Decoration only.
 - Three difficulties (peaceful, contagious, deadly): the harder ones send more, tougher, faster waves
-  and pay more dog tags.
+  and pay more dog tags. Their bosses get 30% (contagious) or 50% (deadly) more health, damage and
+  speed on top, in quests too.
 - Endless waves. Health refills when each wave starts, and clearing one pays a bonus.
   Zombies grow a little every wave. Every 5 waves (6, 11, 16, ...) they gain a rage level: about +35%
   health, +14% speed and +25% damage on top, a coloured light under their feet and a banner saying so.
