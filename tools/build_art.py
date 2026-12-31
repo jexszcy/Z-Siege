@@ -56,10 +56,10 @@ SHOULDERS = 84  # screen px across a survivor's shoulders in the animation sheet
 GUN_SIZE = {"pistol": 1.05, "duals": 0.96, "deagle": 0.95, "magnum": 0.97, "smg": 1.03, "shotgun": 0.99,
             "jack_shotgun": 1.04, "rifle": 1.09, "lmg": 1.09, "sniper": 1.1, "flamethrower": 1.06, "rpg": 1.07}
 # sheets with a few bad frames (turned away, arms lost): the ones worth keeping
-USE = {"forest_runner_walk": (0, 1, 2, 3, 6, 7, 8, 9, 10, 11),
-       "forest_bloater_walk": range(11), "forest_tanker_walk": range(8),
-       "highway_brute_walk": (0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11),
-       "player_juggernaut_pistol_walk": (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11),
+USE = {"player_gunslinger_jack_shotgun_reload": (0, 1, 6, 7, 8, 11),  # the rest show a shotgun with no drum
+       "player_juggernaut_jack_shotgun_reload": (0, 6, 7, 8, 9, 10, 11),  # the rest swap guns
+       "player_juggernaut_rifle_reload": (0, 1, 2, 5, 6, 7, 8, 9, 10, 11),  # the gun jumps level in two
+       "player_gunslinger_sniper_reload": (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11),  # and level in one
        "forest_flyer_fly": (9, 0, 1, 10, 2, 8, 3, 5, 6, 8, 2, 7)}  # put in order: one flap
 BOSS_SHEETS = (("bosses_a", bosses.BOSSES[:4]), ("bosses_b", bosses.BOSSES[4:]))
 
@@ -141,7 +141,7 @@ def alone(sprite: Image.Image) -> Image.Image:
     return sprite
 
 
-def figures(img: Image.Image) -> list:
+def figures(img: Image.Image, hose: bool = False) -> list:
     """The frames of an animation grid in reading order, each with the loose bits that belong to it."""
     step = 4
     small = img.getchannel("A").resize((img.width // step, img.height // step)).point(lambda v: 255 if v > 100 else 0)
@@ -178,6 +178,20 @@ def figures(img: Image.Image) -> list:
         gap, index = min((abs(x - cx) + abs(y - cy), i) for i, (cx, cy) in enumerate(centres))
         if gap < width / cols * 0.6 and len(part) > 6:
             owned[index] += part
+    # The flamethrower's hose is too thin for the small copy. Each frame grows into what a thickened copy
+    # joins to it, all frames at once, so two that touch meet halfway. Only for those sheets: elsewhere it
+    # brings back the tip of a thin barrel without the barrel.
+    if hose:
+        faint = img.getchannel("A").filter(ImageFilter.MaxFilter(5)).resize(small.size).point(
+            lambda v: 255 if v > 40 else 0).load()
+        label = {point: i for i, members in enumerate(owned) for point in members}
+        reached = list(label)
+        for x, y in reached:  # grows while it is walked: breadth first
+            for near in ((x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                if 0 <= near[0] < width and 0 <= near[1] < height and near not in label and faint[near]:
+                    label[near] = label[x, y]
+                    reached.append(near)
+                    owned[label[near]].append(near)
     frames = []
     for members in owned:
         mask = Image.new("L", small.size)
@@ -195,7 +209,7 @@ def anim(name: str) -> list | None:
     path = ANIM / f"{name}.jpg"
     if not path.exists():
         return None
-    frames = figures(keyed(path))
+    frames = figures(keyed(path), hose="flamethrower" in name)
     frames = frames[::len(frames) // FRAMES]
     keep = USE.get(name, range(FRAMES))
     return [frames[keep[i * len(keep) // FRAMES]] for i in range(FRAMES)]
@@ -273,12 +287,50 @@ def torso(frame: Image.Image) -> tuple[float, float, int]:
 
 # posed() goes by a figure's height, so a sheet that shows legs comes out small: scaled back up until the
 # head is as big as on the same survivor's other guns
-SIZE = {"player_survivor_jack_shotgun_reload": 1.25, "player_survivor_shotgun_reload": 1.25,
-        "player_survivor_lmg_walk": 1.25, "player_survivor_lmg_reload": 1.36,
-        "player_gunslinger_lmg_walk": 1.4, "player_gunslinger_lmg_reload": 1.36,
+SIZE = {"player_juggernaut_rpg_walk": 1.01, "player_juggernaut_rpg_reload": 1.12,
+        "player_marksman_duals_reload": 1.06,
+        "player_demolitionist_rpg_walk": 0.95, "player_demolitionist_rpg_reload": 1.12,
+        "player_demolitionist_flamethrower_reload": 1.1, "player_marksman_rpg_walk": 1.05,
+        "player_marksman_rpg_reload": 1.14, "player_gunslinger_rpg_walk": 0.99,
+        "player_gunslinger_rpg_reload": 1.18, "player_gunslinger_flamethrower_walk": 1.0,
+        "player_gunslinger_pistol_reload": 1.05,
+        "player_demolitionist_rifle_walk": 0.97, "player_demolitionist_rifle_reload": 1.1,
+        "player_demolitionist_sniper_walk": 1.02, "player_demolitionist_sniper_reload": 1.12,
+        "player_marksman_sniper_walk": 1.04, "player_marksman_sniper_reload": 1.12,
+        "player_marksman_flamethrower_walk": 1.12, "player_marksman_flamethrower_reload": 1.12,
+        "player_juggernaut_flamethrower_walk": 1.05, "player_juggernaut_flamethrower_reload": 1.18,
+        "player_gunslinger_flamethrower_reload": 1.08,
+        "player_survivor_lmg_walk": 1.08, "player_survivor_lmg_reload": 1.1,
+        "player_gunslinger_lmg_walk": 1.12, "player_gunslinger_lmg_reload": 1.1,
         "player_juggernaut_lmg_walk": 1.07, "player_juggernaut_lmg_reload": 1.18,
         "player_marksman_lmg_walk": 1.11, "player_marksman_lmg_reload": 1.24,
-        "player_demolitionist_lmg_walk": 1.02, "player_demolitionist_lmg_reload": 1.12}
+        "player_demolitionist_lmg_walk": 1.02, "player_demolitionist_lmg_reload": 1.12,
+        "player_gunslinger_pistol_walk": 1.03,
+        "player_gunslinger_duals_walk": 1.07, "player_gunslinger_duals_reload": 1.2,
+        "player_marksman_pistol_walk": 1.09, "player_marksman_pistol_reload": 1.19,
+        "player_juggernaut_pistol_walk": 1.06, "player_juggernaut_pistol_reload": 1.06,
+        "player_juggernaut_duals_walk": 1.06, "player_juggernaut_duals_reload": 1.06,
+        "player_marksman_duals_walk": 1.08,
+        "player_demolitionist_deagle_walk": 0.94,
+        "player_juggernaut_magnum_walk": 1.06, "player_juggernaut_magnum_reload": 1.06,
+        "player_gunslinger_smg_reload": 1.06, "player_marksman_smg_reload": 1.04,
+        "player_juggernaut_smg_walk": 1.06, "player_juggernaut_smg_reload": 1.06,
+        "player_demolitionist_smg_walk": 0.94,
+        "player_gunslinger_shotgun_reload": 1.08, "player_gunslinger_magnum_reload": 1.12,
+        "player_juggernaut_shotgun_walk": 1.06, "player_juggernaut_shotgun_reload": 1.06,
+        "player_marksman_shotgun_reload": 1.04,
+        "player_gunslinger_jack_shotgun_walk": 1.02, "player_gunslinger_jack_shotgun_reload": 1.08,
+        "player_juggernaut_jack_shotgun_walk": 1.08, "player_juggernaut_jack_shotgun_reload": 1.08,
+        "player_marksman_jack_shotgun_walk": 0.97, "player_marksman_jack_shotgun_reload": 1.02,
+        "player_demolitionist_jack_shotgun_walk": 0.99, "player_demolitionist_jack_shotgun_reload": 1.12,
+        "player_gunslinger_rifle_walk": 1.03, "player_gunslinger_rifle_reload": 1.16,
+        "player_juggernaut_rifle_walk": 1.06, "player_juggernaut_rifle_reload": 1.06,
+        "player_marksman_rifle_walk": 1.02, "player_marksman_rifle_reload": 1.04,
+        "player_gunslinger_sniper_walk": 1.02, "player_gunslinger_sniper_reload": 1.18,
+        "player_juggernaut_sniper_walk": 1.14, "player_juggernaut_sniper_reload": 1.16,
+        "player_demolitionist_duals_walk": 1.07,
+        "player_demolitionist_flamethrower_walk": 0.93,
+        "player_demolitionist_shotgun_walk": 0.92}
 
 
 def posed(frames: list, size: float = 1.0) -> list:
@@ -546,8 +598,13 @@ def build_quest() -> None:
     strip([[place(cell, p, (p.width / 2, p.height / 2)) for p in row] for row in rows]).save(folder / "civilians.png")
 
     art = keyed(painted_or("quest_objects"))
-    fuel, syringe, left, right = sorted(blobs(art, 4))
-    gate = (left[0], min(left[1], right[1]), right[2], max(left[3], right[3]))
+    try:
+        parts = blobs(art, 4)
+    except ValueError:  # a gate painted with an arch over it is one piece, not two halves
+        parts = blobs(art, 3)
+    fuel, syringe, *halves = sorted(parts)
+    left, top, right, bottom = zip(*halves)
+    gate = (min(left), min(top), max(right), max(bottom))
     for name, box, longest in (("fuel", fuel, 46), ("syringe", syringe, 52), ("gate", gate, TILE * 4)):
         picture = art.crop(box)
         picture.thumbnail((longest, longest), Image.Resampling.LANCZOS)
