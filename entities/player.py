@@ -13,6 +13,7 @@ class Player:
         self.armor = 0.0
         self.max_armor = config.ARMOR_POINTS
         self.throwables: dict[str, int] = {}
+        self.worn: list[float] = []  # wear on the used rolls of wire in the bag
         self.throw_kind = "frag"  # what G throws
         self.levels: dict[str, int] = {}  # shop upgrades bought
         self.guns = [Gun(WEAPONS[0])]
@@ -45,7 +46,8 @@ class Player:
     def view(self) -> float:
         """How much wider than normal the camera sees."""
         return (1 + config.SCOPE_STEP * self.levels.get("scope", 0)
-                + (config.SNIPER_VIEW if self.gun.spec.aim_line else 0.0))
+                + ((config.SNIPER_VIEW_MAXED if self.gun.maxed else config.SNIPER_VIEW)
+                   if self.gun.spec.aim_line else 0.0))
 
     def equip(self) -> None:
         """Fit the stabiliser and magazines to every gun carried."""

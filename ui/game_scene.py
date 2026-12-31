@@ -56,7 +56,7 @@ class PlayScene(Scene):
         self.next_voice = 0  # ticks before which no other zombie is heard
         self.shake = 0.0
         self.view = self.world.player.view  # eases toward what the scope and gun allow
-        self.canvas = pygame.Surface(canvas_size(config.VIEW_MAX)).convert()
+        self.canvas = pygame.Surface(canvas_size(config.VIEW_TOP)).convert()
         first = self.canvas.subsurface((0, 0, *canvas_size(self.view)))  # paint the ground around the start now,
         corner = -Camera(self.world.player.pos, view=self.view).to_screen(Vector2())  # not on the first frame
         self.world.map.draw(first, (round(corner.x), round(corner.y)))

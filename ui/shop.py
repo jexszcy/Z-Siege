@@ -11,13 +11,13 @@ import pygame
 import config
 from engine import asset_manager as assets, audio
 from systems import items, throwables
-from systems.weapons import WEAPONS, WeaponSpec
+from systems.weapons import PERKS, TWICE, WEAPONS, Gun, WeaponSpec
 from systems.world import World
 from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button,
                         draw_bar, draw_stars, draw_text, plate, shade, wrap)
 
 DOUBLE_CLICK_MS = 400
-STARRED = ("scope", "accuracy", "magazine")  # equipment rated in stars, like the guns
+STARRED = ("scope", "accuracy", "magazine", "pouch")  # equipment rated in stars, like the guns
 GUN_NOTES = {
     "pistol": "Reliable sidearm. Never runs out of ammo.",
     "duals": "A pistol in each hand. Hold the trigger and spray.",
@@ -30,7 +30,7 @@ GUN_NOTES = {
     "lmg": "A belt of 100 rounds. Slow to reload, hard to stop.",
     "sniper": "Laser guide. The round goes through every zombie in line.",
     "flamethrower": "Short range. Sets a whole crowd on fire.",
-    "rpg": "One rocket, one explosion. Wipes out groups.",
+    "rpg": "One rocket, one explosion. Its damage comes from the second set of stars.",
 }
 
 
@@ -41,7 +41,19 @@ def damage_shown(spec: WeaponSpec) -> float:
     return spec.damage * spec.pellets
 
 
-MAX_DAMAGE = max(map(damage_shown, WEAPONS)) * (1 + config.STAR_DAMAGE * (config.MAX_STARS - 1))
+def probe(spec: WeaponSpec, stars: int, mag_level: int) -> Gun:
+    """That gun as it would be with those stars, to show before buying."""
+    gun = Gun(spec)
+    gun.stars, gun.mag_level = stars, mag_level
+    return gun
+
+
+def hit_shown(gun: Gun) -> float:
+    twice = 2 if gun.maxed and gun.spec.key in TWICE else 1
+    return damage_shown(gun.shot) * gun.damage_scale * twice
+
+
+MAX_DAMAGE = max(map(damage_shown, WEAPONS)) * (1 + config.STAR_DAMAGE * (config.MAX_STARS - 1))  # the bar tops out
 MAX_RPM = max(60 / w.interval for w in WEAPONS if w.style != "flame")
 
 PANEL_RECT = pygame.Rect(900, 96, 356, 600)
@@ -51,7 +63,7 @@ CLOSE_RECT = pygame.Rect(1096, 28, 160, 44)
 
 @dataclass(frozen=True)
 class Offer:
-    kind: str  # "gun", "ammo", "throwable" or "item"
+    kind: str  # "gun", "ammo", "throwable", "gear" (a throwable's stars) or "item"
     index: int
 
     @property
@@ -59,17 +71,20 @@ class Offer:
         if self.kind == "item":
             return pygame.Rect(24 + self.index % 6 * 144, 570 + self.index // 6 * 74, 140, 70)
         if self.kind == "throwable":
-            return pygame.Rect(24 + self.index * 144, 478, 140, 62)
-        x, y = 24 + self.index % 6 * 144, 108 + self.index // 6 * 174
+            return pygame.Rect(24 + self.index * 144, 452, 140, 54)
+        if self.kind == "gear":
+            return pygame.Rect(24 + self.index * 144, 510, 140, 30)
+        x, y = 24 + self.index % 6 * 144, 108 + self.index // 6 * 162
         if self.kind == "ammo":
-            return pygame.Rect(x, y + 136, 140, 32)
-        return pygame.Rect(x, y, 140, 132)
+            return pygame.Rect(x, y + 128, 140, 30)
+        return pygame.Rect(x, y, 140, 124)
 
 
 OFFERS = (
     [Offer("gun", i) for i in range(len(WEAPONS))]
     + [Offer("ammo", i) for i, w in enumerate(WEAPONS) if w.reserve is not None]
     + [Offer("throwable", i) for i in range(len(throwables.THROWABLES))]
+    + [Offer("gear", i) for i in range(len(throwables.THROWABLES))]
     + [Offer("item", i) for i in range(len(items.ITEMS))]
 )
 
@@ -94,10 +109,22 @@ def quote(world: World, offer: Offer) -> Quote:
         verb = "Upgrade" if item.upgrade else "Buy"
     elif offer.kind == "throwable":
         thing = throwables.THROWABLES[offer.index]
-        most = throwables.capacity(world.player)
+        most = throwables.capacity(world.player, thing.key)
         if world.owned_count(thing.key) >= most:
             return Quote("Full", None, f"You can carry {most}. The gear bag holds more.")
         price, verb = thing.price, "Buy"
+    elif offer.kind == "gear":
+        key = throwables.THROWABLES[offer.index].key
+        price = throwables.upgrade_price(world.player, key)
+        if price is None:
+            return Quote("Maxed", None, "Fully upgraded")
+        level = throwables.stars(world.player, key)
+        if throwables.slowing(world.player, key):
+            verb = f"Slow star {world.player.levels.get('wire_slow', 0) + 1}"
+        elif level >= config.MAX_STARS:
+            verb = f"Power star {level - config.MAX_STARS + 1}"
+        else:
+            verb = f"Upgrade to {level + 1} stars"
     else:
         spec = WEAPONS[offer.index]
         gun = world.player.owned(spec.name)
@@ -108,9 +135,10 @@ def quote(world: World, offer: Offer) -> Quote:
         elif not gun:
             price, verb = spec.price, "Buy"
         else:
-            price, verb = gun.upgrade_price, f"Upgrade to {gun.stars + 1} stars"
+            price = gun.upgrade_price
+            verb = f"Power star {gun.stars - config.MAX_STARS + 1}" if gun.maxed else f"Upgrade to {gun.stars + 1} stars"
             if price is None:
-                return Quote("Maxed", None, "Already at 5 stars")
+                return Quote("Maxed", None, "Fully upgraded")
     return Quote(verb, price, f"Need ${price - money} more" if money < price else None)
 
 
@@ -176,6 +204,8 @@ class ShopView:
             self.act("buy_item", items.ITEMS[offer.index].key)
         elif offer.kind == "throwable":
             self.act("buy_throwable", throwables.THROWABLES[offer.index].key)
+        elif offer.kind == "gear":
+            self.act("upgrade_gear", throwables.THROWABLES[offer.index].key)
         elif offer.kind == "ammo":
             self.act("buy_ammo", offer.index)
         elif self.world.player.owned(WEAPONS[offer.index].name):
@@ -190,7 +220,8 @@ class ShopView:
     def draw(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         shade(screen, 205, (10, 8, 6))
         self._header(screen, mouse)
-        for label, y in (("Weapons", 96), ("Gear   (right click uses, F switches, Q picks up wire and your barricades)", 464), ("Supplies and upgrades", 556)):
+        for label, y in (("Weapons", 96), ("Gear   (right click uses, F switches, Q picks up wire and your barricades)", 440),
+                         ("Supplies and upgrades", 556)):
             draw_text(screen, label, 22, (24, y), DIM, "midleft")
         for i, spec in enumerate(WEAPONS):
             if spec.reserve is None:
@@ -261,14 +292,14 @@ class ShopView:
         if gun:
             tag = "Equipped" if gun is self.world.player.gun else "Owned"
             draw_text(screen, tag, 16, (rect.x + 8, rect.y + 11), SICK, "midleft")
-        self._picture(screen, spec.key, (rect.centerx, rect.y + 40), 124, 44)
-        draw_text(screen, spec.name, 20, (rect.centerx, rect.y + 72))
-        draw_stars(screen, rect.centerx - 34, rect.y + 91, gun.stars if gun else 0, 6)
+        self._picture(screen, spec.key, (rect.centerx, rect.y + 38), 124, 42)
+        draw_text(screen, spec.name, 20, (rect.centerx, rect.y + 68))
+        draw_stars(screen, rect.centerx - 34, rect.y + 86, gun.stars if gun else 0, 6)
         if deal.price is None:
-            self._price(screen, deal, (rect.centerx, rect.y + 114))
+            self._price(screen, deal, (rect.centerx, rect.y + 108))
             return
-        draw_text(screen, "Upgrade" if gun else "Buy", 18, (rect.centerx - 6, rect.y + 114), DIM, "midright")
-        self._price(screen, deal, (rect.centerx + 2, rect.y + 114), "midleft")
+        draw_text(screen, "Upgrade" if gun else "Buy", 18, (rect.centerx - 6, rect.y + 108), DIM, "midright")
+        self._price(screen, deal, (rect.centerx + 2, rect.y + 108), "midleft")
 
     def _ammo_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         spec = WEAPONS[offer.index]
@@ -281,9 +312,16 @@ class ShopView:
         thing = throwables.THROWABLES[offer.index]
         have = self.world.player.throwables.get(thing.key, 0)
         self._picture(screen, thing.key, (rect.x + 24, rect.centery), 38, 44)
-        draw_text(screen, thing.short, 18, (rect.x + 46, rect.y + 18), BONE, "midleft")
-        draw_text(screen, f"x{have}", 22, (rect.x + 46, rect.y + 44), SICK if have else DIM, "midleft")
-        self._price(screen, deal, (rect.right - 8, rect.y + 44), "midright")
+        draw_text(screen, thing.short, 18, (rect.x + 46, rect.y + 15), BONE, "midleft")
+        draw_text(screen, f"x{have}", 22, (rect.x + 46, rect.y + 38), SICK if have else DIM, "midleft")
+        self._price(screen, deal, (rect.right - 8, rect.y + 38), "midright")
+
+    def _gear_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
+        key, player = throwables.THROWABLES[offer.index].key, self.world.player
+        slowing = throwables.slowing(player, key)
+        level = player.levels.get("wire_slow", 0) if slowing else throwables.stars(player, key)
+        draw_stars(screen, rect.x + 10, rect.centery, level, 5)
+        self._price(screen, deal, (rect.right - 8, rect.centery), "midright")
 
     def _item_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         item = items.ITEMS[offer.index]
@@ -308,10 +346,13 @@ class ShopView:
         if offer.kind == "item":
             item = items.ITEMS[offer.index]
             name, picture, note = item.name, item.key, item.note
-        elif offer.kind == "throwable":
+        elif offer.kind in ("throwable", "gear"):
             thing = throwables.THROWABLES[offer.index]
             name, picture = thing.name, thing.key
-            note = f"{thing.note} You own {self.world.owned_count(thing.key)} of {throwables.capacity(player)}."
+            note = f"{thing.note} You own {self.world.owned_count(thing.key)} of " \
+                   f"{throwables.capacity(player, thing.key)}."
+            if offer.kind == "gear":
+                note = throwables.UPGRADE_NOTES[thing.key]
         else:
             spec = WEAPONS[offer.index]
             gun = player.owned(spec.name)
@@ -327,16 +368,18 @@ class ShopView:
 
         y = PANEL_RECT.y + 300
         if offer.kind == "gun":
-            scale = gun.damage_scale if gun else 1.0
-            next_scale = scale + config.STAR_DAMAGE if gun and gun.stars < config.MAX_STARS else scale
-            hit = damage_shown(spec)
+            stars, drum = gun.stars if gun else 1, player.levels.get("magazine", 0)
+            held = probe(spec, stars, drum)
+            after = probe(spec, min(config.TOP_STARS, stars + 1), drum) if gun else held
+            hit, better = hit_shown(held), hit_shown(after)
             flame = spec.style == "flame"
             rows = (
-                ("Damage/s" if flame else "Damage", hit * scale / MAX_DAMAGE, hit * next_scale / MAX_DAMAGE,
-                 f"{hit * scale:.0f}" + (f" > {hit * next_scale:.0f}" if next_scale > scale else "")),
-                ("Fire rate", 1 if flame else 60 / spec.interval / MAX_RPM, 0,
-                 "stream" if flame else f"{60 / spec.interval:.0f} rpm"),
-                ("Fuel" if flame else "Magazine", min(1.0, (gun or spec).mag / 30), 0, f"{(gun or spec).mag}"),
+                ("Damage/s" if flame else "Damage", min(1.0, hit / MAX_DAMAGE), min(1.0, better / MAX_DAMAGE),
+                 f"{hit:.0f}" + (f" > {better:.0f}" if better > hit else "")),
+                ("Fire rate", 1 if flame else min(1.0, 60 / held.interval / MAX_RPM), 0,
+                 "stream" if flame else f"{60 / held.interval:.0f} rpm"),
+                ("Fuel" if flame else "Magazine", min(1.0, held.mag / 30), 0,
+                 "belt" if held.beltfed else f"{held.mag}"),
             )
             for label, value, preview, shown in rows:
                 draw_text(screen, label, 23, (x, y), DIM, "midleft")
@@ -349,6 +392,18 @@ class ShopView:
             if gun:
                 carried = "unlimited" if gun.reserve is None else f"{gun.reserve}"
                 draw_text(screen, f"In gun {gun.rounds}    Spare {carried}", 23, (x, y + 8), BONE, "midleft")
+            for i, line in enumerate(wrap(f"5 stars: {PERKS[spec.key]}", width, 21)):
+                draw_text(screen, line, 21, (PANEL_RECT.centerx, PANEL_RECT.y + 432 + i * 22),
+                          AMBER if held.maxed else DIM)
+        elif offer.kind in ("throwable", "gear"):
+            key = throwables.THROWABLES[offer.index].key
+            sets = [("Damage" if key != "barricade" else "Strength", throwables.stars(player, key))]
+            if key == "wire":
+                sets.append(("Slow", player.levels.get("wire_slow", 0)))
+            for label, level in sets:
+                draw_text(screen, label, 23, (x, y + 40), DIM, "midleft")
+                draw_stars(screen, x + 100, y + 40, level, 9)
+                y += 32
         elif offer.kind == "item" and items.ITEMS[offer.index].upgrade:
             item = items.ITEMS[offer.index]
             level = player.levels.get(item.key, 0)

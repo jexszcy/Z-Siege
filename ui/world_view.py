@@ -240,15 +240,20 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
         elif effect.kind == "summon":
             fade = 1 - effect.age / effect.life
             pygame.draw.circle(screen, (176, 90, 255), pos, (10 + effect.age * 70) * ZOOM, max(1, int(6 * fade)))
+        elif effect.kind == "tracer":
+            end = pos + heading(effect.angle) * effect.size * ZOOM
+            pygame.draw.line(screen, (255, 150, 40), pos, end, 6)
+            pygame.draw.line(screen, (255, 250, 200), pos, end, 2)
         elif effect.kind == "blast":
             fire = effect.data == "fire"
-            radius = ((130 if fire else 95) * effect.age / effect.life + 8) * ZOOM
+            radius = ((effect.size or (130 if fire else 95)) * effect.age / effect.life + 8) * ZOOM
             if fire:
                 screen.blit(_glow(135), _glow(135).get_rect(center=pos), special_flags=pygame.BLEND_ADD)
                 for i in range(9):
                     _flame(screen, pos + heading(i * 0.7) * radius * 0.6, 26 * (1 - effect.age / effect.life) * ZOOM)
-            pygame.draw.circle(screen, (255, 160, 50) if fire else (200, 230, 80), pos, radius, 8)
-            pygame.draw.circle(screen, (255, 235, 170) if fire else (240, 250, 170), pos, radius * 0.5, 4)
+            hot = fire or effect.data == "pop"  # else a bloater's green
+            pygame.draw.circle(screen, (255, 160, 50) if hot else (200, 230, 80), pos, radius, 8)
+            pygame.draw.circle(screen, (255, 235, 170) if hot else (240, 250, 170), pos, radius * 0.5, 4)
 
 
     scenery.draw(screen, camera, scenery.air)
@@ -361,7 +366,7 @@ def _draw_pools(screen: pygame.Surface, world: World, camera: Camera) -> None:
         else:
             dying = min(1.0, pool.life / 2)
             spread = random.Random(number)  # the same spots every frame
-            for _ in range(14):
+            for _ in range(14 if pool.radius > 60 else 5):  # embers are small and many
                 at = pos + Vector2(radius * spread.random() ** 0.5 * 0.85, 0).rotate(spread.uniform(0, 360))
                 _flame(screen, at, spread.uniform(12, 26) * dying)
 
@@ -385,10 +390,16 @@ def _draw_grounded(screen: pygame.Surface, world: World, camera: Camera) -> None
             reach = throwables.BY_KEY["wire"].radius * ZOOM
             picture = assets.icon("wire", int(reach * 2), int(reach * 2))
             screen.blit(picture, picture.get_rect(center=pos))
+            if item.wear:  # how much of the roll is left
+                left = 1 - item.wear / throwables.wire_life(item.owner)
+                draw_bar(screen, (pos.x - 20, pos.y + reach * 0.6, 40, 4), left, AMBER)
             continue
         name = "frag" if item.kind == "bomblet" else item.kind
         size = 22 if item.kind == "bomblet" else 36
         picture = assets.icon(name, size, size)
+        if item.kind == "mine" and item.age < 0:  # a ghost of the one on its way back
+            picture = picture.copy()
+            picture.set_alpha(70)
         screen.blit(picture, picture.get_rect(center=pos))
         if item.kind == "mine":
             if item.age >= throwables.ARM_TIME and ticks // 300 % 2:
@@ -496,7 +507,7 @@ def _screen_rect(rect: pygame.Rect, camera: Camera) -> pygame.Rect:
 def _draw_barricade(screen: pygame.Surface, barricade: Barricade, index: int, camera: Camera,
                     repairing: bool, time: float) -> None:
     rect = _screen_rect(barricade.rect, camera)
-    ratio = barricade.hp / config.BARRICADE_HP
+    ratio = barricade.hp / barricade.max_hp
     layer = _barricade_surface(index, max(rect.size), min(rect.size), round(ratio, 2), repairing)
     upright = rect.width < rect.height
     if upright:
@@ -514,10 +525,11 @@ def _draw_barricade(screen: pygame.Surface, barricade: Barricade, index: int, ca
 
 def draw_prompt(screen: pygame.Surface, world: World, camera: Camera) -> None:
     mine = world.barricade_near()
-    if world.wire_near() or mine:
+    loose = world.wire_near() or world.mine_near()
+    if loose or mine:
         under = camera.on_screen(world.player.pos) + Vector2(0, 104)
-        note = "Q: pick up barbed wire" if world.wire_near() else "Q: take the barricade back" \
-            if mine.hp >= config.BARRICADE_HP else "Repair it fully, then Q takes it back"
+        note = f"Q: pick up {throwables.BY_KEY[loose.kind].name.lower()}" if loose else "Q: take the barricade back" \
+            if mine.hp >= mine.max_hp else "Repair it fully, then Q takes it back"
         draw_text(screen, note, 28, (under.x, under.y))
     target = world.repair_target()
     if target:

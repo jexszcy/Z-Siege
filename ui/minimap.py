@@ -73,7 +73,7 @@ class MiniMap:
         blink = pygame.time.get_ticks() % 400 < 200
         size = max(2, round(self.scale))
         for barricade in world.barricades:
-            ratio = barricade.hp / config.BARRICADE_HP
+            ratio = barricade.hp / barricade.max_hp
             colour = (235, 160, 50) if ratio > 0.5 else (230, 110, 40) if ratio > 0 else (200, 40, 40)
             if barricade.alarm and blink:
                 colour = (255, 255, 255)

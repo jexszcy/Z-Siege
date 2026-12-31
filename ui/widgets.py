@@ -94,7 +94,8 @@ def draw_stars(screen: pygame.Surface, left: float, middle: float, filled: int, 
              middle - math.cos(k * math.pi / 5) * (size if k % 2 == 0 else size * 0.45))
             for k in range(10)
         ]
-        pygame.draw.polygon(screen, AMBER if i < filled else (86, 78, 60), points)
+        second = i < filled - config.MAX_STARS  # the second set paints over the first
+        pygame.draw.polygon(screen, ALERT if second else AMBER if i < filled else (86, 78, 60), points)
 
 
 @lru_cache(maxsize=256)  # screens ask every frame, and measuring text is slow

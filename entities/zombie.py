@@ -98,3 +98,16 @@ class Zombie:
         self.slam = 0.0  # seconds left of a slam's warning
         self.since_hit = 0.0
         self.landing_slam = False  # a leaping boss comes down hard
+        self.slow = 0.0  # seconds still slowed
+        self.slow_by = 1.0  # the share of its pace it keeps meanwhile
+
+    def slow_down(self, keep: float, seconds: float) -> None:
+        """The strongest slow wins. A boss feels half of it."""
+        if self.boss:
+            keep = 1 - (1 - keep) / 2
+        self.slow_by = min(keep, self.slow_by if self.slow > 0 else 1.0)
+        self.slow = max(self.slow, seconds)
+
+    @property
+    def pace(self) -> float:
+        return self.slow_by if self.slow > 0 else 1.0

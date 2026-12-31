@@ -28,10 +28,16 @@ ARMOR_POINTS = 100.0
 ARMOR_SOAK = 0.7  # share of each hit the vest takes while it lasts
 SCOPE_STEP = 0.07  # extra view per scope star
 SNIPER_VIEW = 0.2  # extra view while the sniper rifle is in hand
-VIEW_MAX = 1.0 + SCOPE_STEP * 5 + SNIPER_VIEW
+SNIPER_VIEW_MAXED = 0.35  # and at five stars
+VIEW_MAX = 1.0 + SCOPE_STEP * 5 + SNIPER_VIEW  # keeps the player this far from the map's edge
+VIEW_TOP = 1.0 + SCOPE_STEP * 5 + SNIPER_VIEW_MAXED  # the widest the camera ever draws
 ACCURACY_STEP = 0.1  # less spread per stabiliser star
 MAX_STARS = 5
 STAR_DAMAGE = 0.25  # extra damage per star above the first, so 5 stars doubles it
+TOP_STARS = 2 * MAX_STARS  # damage has a second set of five, for the late game's money
+TIER_STEP = 0.25  # each of those multiplies the damage this much further
+RADIUS_STEP = 0.1  # wider blast or fire per gear (and rocket) star above the first
+BARRICADE_STEP = 0.5  # extra barricade strength per star above the first
 
 BARRICADE_HP = 100.0
 REPAIR_RATE = 20.0  # hp/s while E is held, so a full rebuild takes 5 s

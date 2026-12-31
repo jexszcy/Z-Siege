@@ -167,7 +167,8 @@ starts again; run from source it opens the release page. Releases are made with 
   elsewhere. Laid wire counts toward its limit. Flyers pass over fire and wire.
 - Barricades can also be bought ($200): right click nails one two tiles wide ahead of you, toward the mouse.
   E repairs it and Q takes it back once it is whole. The map's own barricades cannot be taken.
-- The gear bag (3 levels) lets you carry 2 more of each grenade, mine, wire and barricade per level.
+- The gear bag (5 levels) lets you carry 2 more of each grenade and mine and 5 more barbed wire per level.
+  Barricades gain 2 per level for the first three only.
 - Health comes back slowly: 1.5 a second after 12 s unhurt, and a new wave gives back a quarter
   (the fallen get up with half). Supplies on the ground glow, green for health and gold for ammo.
 - Every 10th wave ends with a boss: Patient Zero, The Sprinter, Goliath, Nightwing, The Plague, The
@@ -184,6 +185,21 @@ starts again; run from source it opens the release page. Releases are made with 
   | Juggernaut | 1200 | 200 armor worn from the start, 200 health |
   | Marksman | 1300 | starts with the Remington 700, scope maxed |
   | Demolitionist | 1400 | 2 frags, 1 cluster, 2 mines each wave, speed maxed |
+- Five stars unlock a trick on every gun (the last star costs ten first steps):
+  SIG P226: the last round of a magazine explodes like a frag grenade. Dual Berettas: 1700 rounds a minute.
+  Desert Eagle: the damage of a 2-star Remington 700. Colt Python: fires the shotgun's blast. MP5K: a 100-round
+  magazine before drum mags. Remington 870: a free second shot. Saiga-12: the same, and throws zombies back.
+  AK-47: 1700 rounds a minute that go through everything. M249: 1700 rounds a minute and no reloading.
+  Remington 700: ricochets into 10 more zombies and sees farther. Flamethrower: slows, and leaves the ground
+  burning for 2 s. RPG-7: each star widens the blast; at five, a cluster grenade goes off with every rocket.
+- Damage has a second set of five stars (red) on every gun and every throwable that hurts, each 25% more on top.
+  They are priced for the late game. The RPG's damage comes only from them (50% each); its first set widens
+  the blast. Its bomblets take a quarter of the rocket's damage, not the thrown cluster's.
+- One cluster grenade takes a quarter of a boss's full health at most.
+- Barbed wire wears out: 40 zombie-seconds, 20 more per star. A five-star mine is back 25 s after it goes off.
+- Each throwable has 1 to 5 stars too (`systems/throwables.py`). Frag, cluster, mine and molotov: more damage
+  and a wider blast. At five: cluster bomblets burst into more, a mine is replaced where it went off (Q picks it
+  up), a molotov slows. Barbed wire: damage, then a second set of five stars that slows. Barricade: stronger.
 - Equipment with 1 to 5 stars: Scope (7% wider view per star; the sniper rifle adds 20% while it is in
   hand), Stabiliser (10% tighter spread per star, every gun), Drum mag (15% more rounds per star,
   every gun).

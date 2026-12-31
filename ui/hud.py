@@ -63,7 +63,8 @@ def _gun(screen: pygame.Surface, world: World) -> None:
 
     low = gun.rounds <= gun.mag // 4
     reserve = "∞" if gun.reserve is None else str(gun.reserve)
-    spare = draw_text(screen, f"/ {reserve}", 28, (GUN.right - 16, GUN.y + 50), DIM, "midright")
+    spare = draw_text(screen, "belt" if gun.beltfed else f"/ {reserve}", 28, (GUN.right - 16, GUN.y + 50), DIM,
+                      "midright")
     draw_text(screen, str(gun.rounds), 56, (spare.left - 8, GUN.y + 42),
               ALERT if gun.rounds == 0 else AMBER if low else BONE, "midright", "title")
     if gun.reloading:
@@ -71,7 +72,7 @@ def _gun(screen: pygame.Surface, world: World) -> None:
         draw_bar(screen, (GUN.right - 136, GUN.y + 94, 120, 6), 1 - gun.reload_left / gun.reload_total, AMBER)
     elif gun.rounds == 0 and gun.reserve == 0:
         draw_text(screen, "Out of ammo: B to buy", 21, (GUN.right - 16, GUN.y + 90), ALERT, "midright")
-    elif low:
+    elif low and not gun.beltfed:
         draw_text(screen, "R to reload", 19, (GUN.right - 16, GUN.y + 90), AMBER, "midright")
 
 

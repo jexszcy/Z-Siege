@@ -17,6 +17,14 @@ from systems.barricades import Barricade
 from systems.pathfinding import flow_search, neighbours
 from systems.weapons import WEAPONS, Gun
 
+RICOCHETS = 10  # zombies a five-star sniper round jumps to
+RICOCHET_REACH = 320.0  # px from one to the next
+JACK_PUSH = 12.0  # px per pellet from a five-star Saiga
+EMBER_EVERY = 5  # one flame puff in this many leaves the ground burning
+EMBER_RADIUS = 40.0
+EMBER_TIME = 2.0
+RPG_BOMBLET = 0.25  # share of the rocket's damage in each of its bomblets
+
 
 @dataclass
 class Controls:
@@ -47,7 +55,7 @@ class World:
     """
 
     ACTIONS = ("reload", "switch", "buy_gun", "buy_ammo", "upgrade_gun", "buy_item", "buy_throwable",
-               "pick_up", "cycle_throwable", "throw", "skip_break")
+               "upgrade_gear", "pick_up", "cycle_throwable", "throw", "skip_break")
     PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
 
     def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
@@ -209,7 +217,7 @@ class World:
 
     def buy_throwable(self, key: str) -> bool:
         spec, player = throwables.BY_KEY[key], self.player
-        if self.owned_count(key) >= throwables.capacity(player) or self.money < spec.price:
+        if self.owned_count(key) >= throwables.capacity(player, key) or self.money < spec.price:
             return False
         self.money -= spec.price
         if not player.throwables.get(player.throw_kind):
@@ -218,12 +226,37 @@ class World:
         self.events.append("buy")
         return True
 
+    def upgrade_gear(self, key: str) -> bool:
+        cost = throwables.upgrade_price(self.player, key)
+        if cost is None or self.money < cost:
+            return False
+        self.money -= cost
+        if key == "barricade":  # the ones already standing grow with it
+            for barricade in self.barricades:
+                if barricade.owner is self.player:
+                    barricade.hp += config.BARRICADE_HP * config.BARRICADE_STEP
+        throwables.upgrade(self.player, key)
+        self.events.append("buy")
+        return True
+
+    def laid_mines(self) -> list[Thrown]:
+        """Your five-star mines on the ground: they come back, so they can be taken back."""
+        if not throwables.maxed(self.player, "mine"):
+            return []
+        return [t for t in self.thrown if t.kind == "mine" and t.owner is self.player]
+
+    def mine_near(self) -> Thrown | None:
+        near = [t for t in self.laid_mines()  # one still on its way back cannot be taken
+                if t.age >= 0 and t.pos.distance_to(self.player.pos) <= throwables.MINE_REACH]
+        return min(near, key=lambda t: t.pos.distance_to(self.player.pos), default=None)
+
     def laid(self) -> list[Thrown]:
         return [t for t in self.thrown if t.kind == "wire"]
 
     def owned_count(self, key: str) -> int:
-        """In the bag, plus wire and barricades that are set out and can be taken back."""
-        out = self.laid() if key == "wire" else self.barricades if key == "barricade" else []
+        """In the bag, plus what is set out and can be taken back."""
+        out = self.laid() if key == "wire" else self.barricades if key == "barricade" \
+            else self.laid_mines() if key == "mine" else []
         mine = sum(1 for thing in out if thing.owner is self.player)
         return self.player.throwables.get(key, 0) + mine
 
@@ -233,13 +266,15 @@ class World:
         return min(near, key=lambda t: t.pos.distance_to(self.player.pos), default=None)
 
     def pick_up(self) -> bool:
-        """Take the wire underfoot, or a barricade you bought, back to set up somewhere else."""
-        wire = self.wire_near()
-        if not wire:
+        """Take what is underfoot, or a barricade you bought, back to set up somewhere else."""
+        thing = self.wire_near() or self.mine_near()
+        if not thing:
             return self._take_down()
-        self.thrown.remove(wire)
-        self.player.throwables["wire"] = self.player.throwables.get("wire", 0) + 1
-        self.player.throw_kind = "wire"
+        self.thrown.remove(thing)
+        if thing.kind == "wire" and thing.wear:
+            self.player.worn.append(thing.wear)  # or picking it up would make it new
+        self.player.throwables[thing.kind] = self.player.throwables.get(thing.kind, 0) + 1
+        self.player.throw_kind = thing.kind
         self.events.append("switch")
         return True
 
@@ -253,7 +288,7 @@ class World:
         barricade = self.barricade_near()
         if not barricade:
             return False
-        if barricade.hp < config.BARRICADE_HP:  # or picking it up would be a free repair
+        if barricade.hp < barricade.max_hp:  # or picking it up would be a free repair
             self.events.append("dry")
             return False
         self.barricades.remove(barricade)
@@ -305,6 +340,9 @@ class World:
         if key == "wire" and any(t.pos.distance_to(player.pos) < spec.radius for t in self.laid()):
             self.events.append("dry")  # one roll per spot, they do not stack
             return False
+        if key == "mine" and len(self.laid_mines()) >= throwables.capacity(player, key):
+            self.events.append("dry")  # they never run out, so there is a limit on the ground
+            return False
         if key == "barricade":
             cells = self.barricade_site(Vector2(aim))
             if not cells:
@@ -314,6 +352,7 @@ class World:
         if key == "barricade":
             barricade = Barricade(cells)
             barricade.owner = player
+            barricade.hp = barricade.max_hp
             self.barricades.append(barricade)
             self.barricade_at.update({c: barricade for c in cells})
             self._near_solid, self._field_timer = None, 0.0
@@ -321,10 +360,13 @@ class World:
         elif key == "wire":
             wire = Thrown(key, player.pos, player.pos, 0.0, 0.0)
             wire.owner = player
+            wire.wear = player.worn.pop() if player.worn else 0.0
             self.thrown.append(wire)
             self.events.append("arm")
         elif key == "mine":
-            self.thrown.append(Thrown(key, player.pos, player.pos, 0.0, 0.0))
+            mine = Thrown(key, player.pos, player.pos, 0.0, 0.0)
+            mine.owner = player
+            self.thrown.append(mine)
             self.events.append("arm")
         else:
             target = Vector2(aim)
@@ -333,7 +375,9 @@ class World:
             wall = self.wall_fraction(player.pos, target)
             if wall is not None:  # it drops at the foot of anything tall
                 target = player.pos.lerp(target, max(0.0, wall - 12 / max(1.0, player.pos.distance_to(target))))
-            self.thrown.append(Thrown(key, player.pos, target, spec.fuse or throwables.FLIGHT, throwables.FLIGHT))
+            item = Thrown(key, player.pos, target, spec.fuse or throwables.FLIGHT, throwables.FLIGHT)
+            item.owner = player
+            self.thrown.append(item)
             self.events.append("throw")
         if not player.throwables[key]:
             self.cycle_throwable()
@@ -595,23 +639,60 @@ class World:
             return
 
         gun = player.gun
+        for other in player.guns:
+            if other is not gun:
+                other.echo = 0.0  # a second shot is not saved for later
+        free = gun.free_shot(dt, moving, self.rng)
+        if free is not None:
+            self._volley(gun, free)
         offsets = gun.fire(controls.fire_pressed, controls.fire_held, moving, self.rng)
         if offsets is None:
             if controls.fire_pressed and not gun.rounds and not gun.reloading:
                 self.events.append("dry")
             return
+        self._volley(gun, offsets)
+
+    def _volley(self, gun: Gun, offsets: list[float]) -> None:
+        player = self.player
         origin = player.pos + gun.side() * heading(player.angle + math.pi / 2)
-        self.bullets += [Bullet(origin, player.angle + offset, gun.spec, gun.damage_scale) for offset in offsets]
+        bullets = [Bullet(origin, player.angle + offset, gun.shot, gun.damage_scale) for offset in offsets]
+        self._arm_rounds(gun, bullets)
+        self.bullets += bullets
         if gun.spec.style == "bullet":
             self.casings.append(Casing(player.pos + heading(player.angle) * 18, player.angle))
         self.move(player.pos, heading(player.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS, player=True)
         player.flash = config.FLASH_TIME
         self.events.append(gun.spec.key)
 
+    def _arm_rounds(self, gun: Gun, bullets: list[Bullet]) -> None:
+        """What the stars add to the rounds just fired."""
+        key, player = gun.spec.key, self.player
+        for bullet in bullets:
+            bullet.owner = player
+            if key == "rpg":  # every star of the first set widens the blast
+                bullet.blast *= 1 + config.RADIUS_STEP * (min(gun.stars, config.MAX_STARS) - 1)
+        if not gun.maxed:
+            return
+        for bullet in bullets:
+            if key == "rifle":
+                bullet.pierce = 99
+            elif key == "jack_shotgun":
+                bullet.knockback = JACK_PUSH
+            elif key == "rpg":
+                bullet.perk = "cluster"
+            elif key == "flamethrower":
+                bullet.perk = "embers" if gun.rounds % EMBER_EVERY == 0 else "slow"
+        if key == "sniper":
+            bullets[0].perk = "ricochet"
+        elif key == "pistol" and not gun.rounds:  # the last one in the magazine
+            bullets[0].perk = "grenade"
+            bullets[0].blast = throwables.BY_KEY["frag"].radius * throwables.width(player, "frag")
+            bullets[0].reach = throwables.THROW_RANGE
+
     def repair_target(self) -> Barricade | None:
         damaged = [
             b for b in self.barricades
-            if b.hp < config.BARRICADE_HP and b.distance_to(self.player.pos) <= config.REPAIR_REACH
+            if b.hp < b.max_hp and b.distance_to(self.player.pos) <= config.REPAIR_REACH
         ]
         return min(damaged, key=lambda b: b.distance_to(self.player.pos), default=None)
 
@@ -640,7 +721,7 @@ class World:
             for t, key, zombie in sorted(hits, key=lambda h: h[:2]):
                 if zombie.dead:
                     continue
-                if bullet.spec.blast:
+                if bullet.blast:
                     impact, stopped = bullet.pos.lerp(end, t), True
                     break
                 bullet.hit.add(key)
@@ -650,51 +731,104 @@ class World:
                     break
                 bullet.pierce -= 1
             bullet.travelled += bullet.pos.distance_to(end)
-            done = bullet.travelled >= bullet.spec.reach or not (0 <= end.x <= width and 0 <= end.y <= height)
+            done = bullet.travelled >= bullet.reach or not (0 <= end.x <= width and 0 <= end.y <= height)
             if wall is not None and not stopped:
                 stopped = True
                 where = bullet.pos.lerp(end, wall)
-                if bullet.spec.blast:
+                if bullet.blast:
                     # Go off just short of the wall, so the wall shields what is behind it.
                     where -= bullet.velocity.normalize() * 8
                     impact = where
                 elif bullet.spec.style == "bullet":
                     self.effects.append(Effect("spark", where, 0.15))
-            if bullet.spec.blast and done and not stopped:
+            if bullet.blast and done and not stopped:
                 impact = Vector2(end)
             if impact is not None:
-                self.blast(impact, bullet.spec.blast, bullet.damage)
+                self._detonate(impact, bullet)
+            if bullet.perk == "embers" and (stopped or done):
+                self._embers(bullet, bullet.pos.lerp(end, wall) if wall is not None else end)
             bullet.pos = end
             if not stopped and not done:
                 alive.append(bullet)
         self.bullets = alive
         self.zombies = [z for z in self.zombies if not z.dead]
 
-    def blast(self, pos: Vector2, radius: float, damage: float, ground: bool = False) -> None:
+    def _power(self) -> float:
+        """Thrown things keep pace with zombie health."""
+        return waves.hp_scale(max(self.wave, 1))
+
+    def _detonate(self, pos: Vector2, bullet: Bullet) -> None:
+        if bullet.perk == "grenade":  # a free frag
+            damage = throwables.BY_KEY["frag"].damage * throwables.strength(bullet.owner, "frag")
+            self.blast(pos, bullet.blast, damage * self._power())
+            return
+        self.blast(pos, bullet.blast, bullet.damage)
+        if bullet.perk == "cluster":  # its own bomblets: not the thrown grenade's stars or wave scaling
+            self._scatter(pos, bullet.owner, throwables.BOMBLETS, throwables.BOMBLET_SPREAD, (0.45, 0.9),
+                          damage=bullet.damage * RPG_BOMBLET)
+
+    def _embers(self, bullet: Bullet, pos: Vector2) -> None:
+        pool = Pool("embers", pos, EMBER_RADIUS, EMBER_TIME, bullet.spec.burn * bullet.scale)
+        self.pools.append(pool)
+
+    def _nearest_seen(self, spot: Vector2, reach: float, skip: set = frozenset()) -> Zombie | None:
+        """The closest zombie with no wall in the way. Nearest first: the wall check is the dear part."""
+        near = sorted((z.pos.distance_squared_to(spot), z.uid, z) for z in self.zombies
+                      if not z.dead and z.uid not in skip and z.pos.distance_squared_to(spot) <= reach * reach)
+        return next((z for _, _, z in near if self.wall_fraction(spot, z.pos) is None), None)
+
+    def _ricochet(self, first: Zombie, bullet: Bullet) -> None:
+        """From body to body, each time to the nearest one not yet hit."""
+        at = first
+        for _ in range(RICOCHETS):
+            target = self._nearest_seen(at.pos, RICOCHET_REACH, bullet.hit)
+            if not target:
+                return
+            bullet.hit.add(target.uid)
+            line = target.pos - at.pos
+            self.effects.append(Effect("tracer", at.pos, 0.15, math.atan2(line.y, line.x), size=line.length()))
+            self.effects.append(Effect("blood", target.pos, 0.25, math.atan2(line.y, line.x)))
+            self.damage_zombie(target, bullet.damage)
+            at = target
+
+    def blast(self, pos: Vector2, radius: float, damage: float, ground: bool = False, small: bool = False,
+              budget: dict | None = None) -> None:
         """Full damage at the centre, half at the rim. It spares the player and the planks.
 
         A ground blast (a mine) does not reach anything in the air.
         """
-        self.effects.append(Effect("blast", pos, 0.4, data="fire"))
+        # Bomblets come by the dozen, so theirs is the cheap one to draw.
+        self.effects.append(Effect("blast", pos, 0.4, data="pop" if small else "fire", size=radius))
         self.events.append("explode")
         for zombie in self.zombies:
             gap = max(0.0, zombie.pos.distance_to(pos) - zombie.kind.radius)
             if ground and zombie.airborne:
                 continue
             if not zombie.dead and gap <= radius and self.wall_fraction(pos, zombie.pos) is None:
-                self.damage_zombie(zombie, damage * (1 - 0.5 * gap / radius))
+                taken = damage * (1 - 0.5 * gap / radius)
+                if budget is not None and zombie.boss:
+                    left = budget.get(zombie.uid, zombie.max_hp * throwables.BOSS_CAP)
+                    taken = min(taken, left)
+                    budget[zombie.uid] = left - taken
+                if taken > 0:
+                    self.damage_zombie(zombie, taken)
 
     def _hit(self, zombie: Zombie, bullet: Bullet) -> None:
         if bullet.spec.style == "flame":
             zombie.burn = 2.0
             zombie.burn_dps = max(zombie.burn_dps, bullet.spec.burn * bullet.scale)
+            if bullet.perk:
+                zombie.slow_down(throwables.SLOW, 1.0)
             self.damage_zombie(zombie, bullet.damage)
             return
         direction = bullet.velocity.normalize()
-        self.move(zombie.pos, direction * bullet.spec.knockback * zombie.kind.knockback_taken, zombie.kind.radius)
+        self.move(zombie.pos, direction * bullet.knockback * zombie.kind.knockback_taken, zombie.kind.radius)
         self.effects.append(Effect("blood", zombie.pos, 0.25, math.atan2(direction.y, direction.x)))
         self.events.append("hit")
         self.damage_zombie(zombie, bullet.damage)
+        if bullet.perk == "ricochet":
+            bullet.perk = ""
+            self._ricochet(zombie, bullet)
 
     def damage_zombie(self, zombie: Zombie, amount: float) -> None:
         zombie.hp -= amount
@@ -756,18 +890,26 @@ class World:
 
     def _update_thrown(self, dt: float) -> None:
         flying, self.thrown = self.thrown, []
-        power = waves.hp_scale(max(self.wave, 1))  # keeps pace with zombie health
+        power = self._power()
         for item in flying:
             item.age += dt
             if item.flight:
                 item.pos = item.start.lerp(item.target, min(1.0, item.age / item.flight))
             if item.kind == "wire":  # stays until picked up; flyers pass over it
                 spec = throwables.BY_KEY["wire"]
+                damage = spec.damage * throwables.strength(item.owner, "wire") * power * dt
+                keep = 1 - throwables.WIRE_SLOW_STEP * item.owner.levels.get("wire_slow", 0)
                 for zombie in self.zombies:
                     if not zombie.dead and not zombie.airborne \
-                            and zombie.pos.distance_to(item.pos) <= spec.radius + zombie.kind.radius:
-                        self.damage_zombie(zombie, spec.damage * power * dt)
-                self.thrown.append(item)
+                            and zombie.pos.distance_squared_to(item.pos) <= (spec.radius + zombie.kind.radius) ** 2:
+                        if keep < 1:
+                            zombie.slow_down(keep, 0.15)
+                        self.damage_zombie(zombie, damage)
+                        item.wear += dt
+                if item.wear < throwables.wire_life(item.owner):
+                    self.thrown.append(item)
+                else:
+                    self.events.append("wood_break")
                 continue
             if item.kind == "mine":
                 spec = throwables.BY_KEY["mine"]
@@ -776,8 +918,11 @@ class World:
                     and z.pos.distance_to(item.pos) <= z.kind.radius + throwables.TRIGGER
                     for z in self.zombies)
                 if stepped:
-                    self.blast(item.pos, spec.radius, spec.damage * power, ground=True)
-                else:
+                    self.blast(item.pos, spec.radius * throwables.width(item.owner, "mine"),
+                               spec.damage * throwables.strength(item.owner, "mine") * power, ground=True)
+                if stepped and throwables.maxed(item.owner, "mine"):
+                    item.age = -throwables.REARM  # a fresh one in the same place
+                if not stepped or item.age < 0:
                     self.thrown.append(item)
                 continue
             if item.age < item.fuse:
@@ -785,26 +930,48 @@ class World:
                 continue
             if item.kind == "molotov":
                 spec = throwables.BY_KEY["molotov"]
-                self.pools.append(Pool("fire", item.pos, spec.radius, throwables.FIRE_TIME, spec.damage * power))
+                pool = Pool("fire", item.pos, spec.radius * throwables.width(item.owner, "molotov"),
+                            throwables.FIRE_TIME, spec.damage * throwables.strength(item.owner, "molotov") * power)
+                pool.slow = throwables.SLOW if throwables.maxed(item.owner, "molotov") else 0.0
+                self.pools.append(pool)
                 self.events.append("shatter")
+            elif item.kind == "bomblet" and item.damage is not None:
+                self.blast(item.pos, throwables.BOMBLET_RADIUS, item.damage, small=True)
             elif item.kind == "bomblet":
-                spec = throwables.BY_KEY["cluster"]
-                self.blast(item.pos, throwables.BOMBLET_RADIUS, spec.damage * throwables.BOMBLET_DAMAGE * power)
+                damage = throwables.BY_KEY["cluster"].damage * throwables.strength(item.owner, "cluster")
+                self.blast(item.pos, throwables.BOMBLET_RADIUS * throwables.width(item.owner, "cluster"),
+                           damage * throwables.BOMBLET_DAMAGE * power, small=True, budget=item.budget)
+                if item.splits:
+                    self._scatter(item.pos, item.owner, item.splits, throwables.SUB_SPREAD, (0.15, 0.3),
+                                  budget=item.budget)
+            elif item.kind == "cluster":
+                self._cluster(item.pos, item.owner)
             else:
                 spec = throwables.BY_KEY[item.kind]
-                self.blast(item.pos, spec.radius, spec.damage * power)
-                if item.kind == "cluster":
-                    self._scatter(item.pos)
+                self.blast(item.pos, spec.radius * throwables.width(item.owner, item.kind),
+                           spec.damage * throwables.strength(item.owner, item.kind) * power)
 
-    def _scatter(self, centre: Vector2) -> None:
-        for i in range(throwables.BOMBLETS):
-            turn = (i + self.rng.uniform(-0.3, 0.3)) * math.tau / throwables.BOMBLETS
-            target = centre + heading(turn) * throwables.BOMBLET_SPREAD * self.rng.uniform(0.7, 1.1)
+    def _cluster(self, pos: Vector2, owner) -> None:
+        """A cluster grenade going off: its own blast, then the bomblets."""
+        spec = throwables.BY_KEY["cluster"]
+        budget: dict = {}
+        self.blast(pos, spec.radius * throwables.width(owner, "cluster"),
+                   spec.damage * throwables.strength(owner, "cluster") * self._power(), budget=budget)
+        self._scatter(pos, owner, throwables.BOMBLETS, throwables.BOMBLET_SPREAD, (0.45, 0.9),
+                      throwables.SUB_BOMBLETS if throwables.maxed(owner, "cluster") else 0, budget=budget)
+
+    def _scatter(self, centre: Vector2, owner, count: int, spread: float, fuses: tuple, splits: int = 0,
+                 damage: float | None = None, budget: dict | None = None) -> None:
+        for i in range(count):
+            turn = (i + self.rng.uniform(-0.3, 0.3)) * math.tau / count
+            target = centre + heading(turn) * spread * self.rng.uniform(0.7, 1.1)
             wall = self.wall_fraction(centre, target)
             if wall is not None:
                 target = centre.lerp(target, wall * 0.8)
-            fuse = self.rng.uniform(0.45, 0.9)
-            self.thrown.append(Thrown("bomblet", centre, target, fuse, fuse * 0.8))
+            fuse = self.rng.uniform(*fuses)
+            bomblet = Thrown("bomblet", centre, target, fuse, fuse * 0.8)
+            bomblet.owner, bomblet.splits, bomblet.damage, bomblet.budget = owner, splits, damage, budget
+            self.thrown.append(bomblet)
 
     def _update_pools(self, dt: float) -> None:
         alive = []
@@ -819,7 +986,15 @@ class World:
                     if not zombie.dead and not zombie.airborne \
                             and zombie.pos.distance_to(pool.pos) <= pool.radius + zombie.kind.radius:
                         zombie.burn = max(zombie.burn, 0.3)  # shows the flames on it
+                        if pool.slow:
+                            zombie.slow_down(pool.slow, 0.3)
                         self.damage_zombie(zombie, pool.damage * dt)
+            elif pool.kind == "embers":  # sets alight and no more, so overlapping patches do not add up
+                for zombie in self.zombies:
+                    if not zombie.dead and not zombie.airborne \
+                            and zombie.pos.distance_squared_to(pool.pos) <= (pool.radius + zombie.kind.radius) ** 2:
+                        zombie.burn = max(zombie.burn, 0.3)
+                        zombie.burn_dps = max(zombie.burn_dps, pool.damage)
             else:
                 pool.tick -= dt
                 inside = [p for p in self.standing() if p.pos.distance_to(pool.pos) <= pool.radius]
@@ -1011,6 +1186,7 @@ class World:
         zombie.squeeze = max(0.0, zombie.squeeze - dt)
         zombie.lunge_wait -= dt
         zombie.cast = max(0.0, zombie.cast - dt)
+        zombie.slow = max(0.0, zombie.slow - dt)
         if zombie.rising > 0:
             zombie.rising -= dt
             return
@@ -1084,7 +1260,7 @@ class World:
                 self.events.append("lunge")
                 return
             if toward.length_squared() > 0:
-                pace = zombie.speed * (config.HURRY if distance > config.HURRY_BEYOND else 1.0)
+                pace = zombie.speed * zombie.pace * (config.HURRY if distance > config.HURRY_BEYOND else 1.0)
                 self.move(zombie.pos, toward.normalize() * pace * dt, zombie.girth)
 
     def _intercept(self, zombie: Zombie, distance: float) -> Vector2:
@@ -1111,7 +1287,7 @@ class World:
         if zombie.pos.distance_to(self.player.pos) <= zombie.kind.radius + config.PLAYER_RADIUS + 4:
             zombie.lunge = 0.0  # arrived: bite this same step
             return False
-        self.move(zombie.pos, zombie.lunge_dir * config.LUNGE_SPEED * dt, zombie.girth)
+        self.move(zombie.pos, zombie.lunge_dir * config.LUNGE_SPEED * zombie.pace * dt, zombie.girth)
         return True
 
     def _unjam(self, zombie: Zombie, dt: float) -> None:
@@ -1132,7 +1308,7 @@ class World:
         distance = toward.length()
         if distance:
             zombie.angle = math.atan2(toward.y, toward.x)
-            ahead = zombie.pos + toward * min(1.0, zombie.kind.fly_speed * zombie.speed_scale * dt / distance)
+            ahead = zombie.pos + toward * min(1.0, zombie.kind.fly_speed * zombie.speed_scale * zombie.pace * dt / distance)
             if not (self.quest and self.quest.sanctuary and self.quest.sanctuary.collidepoint(ahead)):
                 zombie.pos.update(ahead)
         zombie.attacking = False
@@ -1195,7 +1371,7 @@ class World:
                 zombie.charge, zombie.charge_hit = "charging", False
         elif zombie.charge == "charging":
             zombie.anim += dt * 2
-            step = zombie.charge_dir * config.CHARGE_SPEED * min(zombie.speed_scale, 1.2) * dt
+            step = zombie.charge_dir * config.CHARGE_SPEED * min(zombie.speed_scale, 1.2) * zombie.pace * dt
             ahead = zombie.pos + step
             if self.blocked(ahead, zombie.girth, zombie.pos):
                 for barricade in self.barricades:
@@ -1264,7 +1440,7 @@ class World:
             if not limited:
                 return False
             # The gun in hand if it needs ammo at all, else whichever is lowest.
-            gun = player.gun if player.gun.reserve is not None else min(limited, key=lambda g: g.reserve / g.spec.reserve)
+            gun = player.gun if player.gun.reserve is not None else min(limited, key=lambda g: (g.rounds if g.beltfed else g.reserve) / g.spec.reserve)
             rounds = max(1, gun.spec.reserve // 4)
             gun.reserve += rounds
             text = f"+{rounds} {gun.spec.name}"

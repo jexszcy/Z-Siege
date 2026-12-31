@@ -78,7 +78,7 @@ ARGUMENTS = {  # one check per argument of each World action
     "switch": (lambda value: int(_number(value, 20)),),
     "buy_gun": (_gun,), "buy_ammo": (_gun,), "upgrade_gun": (_gun,),
     "buy_item": (_key(items.BY_KEY),), "buy_throwable": (_key(throwables.BY_KEY),),
-    "throw": (_point,),
+    "upgrade_gear": (_key(throwables.UPGRADES),), "throw": (_point,),
 }
 
 

@@ -62,9 +62,9 @@ WEAPONS = (
                0.8, 1.8, 10, 13, 5.0, 520, 1, 9, 1.5, 150, 350, key="rifle", mag_step=9),
     WeaponSpec("Remington 700", 3200, False, 1.4, 5, 3.0, 3.6, 260, 1, 2600,
                0.1, 6.0, 8, 6, 9.0, 1400, 99, 22, 6.0, 30, 400, aim_line=True, key="sniper", mag_step=1),
-    WeaponSpec("M2 Flamethrower", 3500, True, 0.05, 100, 3.0, 3.5, 14, 1, 430,
-               9.0, 0.0, 0, 1, 2.0, 150, 99, 0, 0.0, 200, 200,
-               chamber=False, reach=280, style="flame", burn=60, key="flamethrower", mag_step=25),
+    WeaponSpec("M2 Flamethrower", 3500, True, 0.05, 100, 3.0, 3.5, 24, 1, 430,
+               9.0, 0.0, 0, 1, 2.0, 200, 99, 0, 0.0, 200, 200,
+               chamber=False, reach=280, style="flame", burn=120, key="flamethrower", mag_step=25),
     WeaponSpec("RPG-7", 5000, False, 1.0, 1, 2.6, 2.6, 420, 1, 700,
                0.5, 0.0, 0, 1, 2.0, 5000, 0, 0, 9.0, 8, 450,
                chamber=False, reach=900, style="rocket", blast=130, key="rpg"),
@@ -72,6 +72,30 @@ WEAPONS = (
                2.4, 0.6, 9, 11, 5.5, 480, 1, 7, 1.6, 200, 500, chamber=False, key="lmg", mag_step=50),
 )
 BY_KEY = {spec.key: spec for spec in WEAPONS}
+
+# What each gun gains at five stars, as the shop words it.
+PERKS = {
+    "pistol": "The last round of every magazine goes off like a grenade.",
+    "duals": "Absurd fire rate.",
+    "deagle": "Hits as hard as a 2-star Remington 700.",
+    "magnum": "Every shot is a shotgun blast.",
+    "smg": "A 100-round magazine before drum mags.",
+    "shotgun": "Fires twice, and the second shell is free.",
+    "jack_shotgun": "Fires twice for one shell and throws the dead back.",
+    "rifle": "Absurd fire rate, and rounds go through everything.",
+    "lmg": "Absurd fire rate and never reloads.",
+    "sniper": "Ricochets into 10 more zombies and sees even farther.",
+    "flamethrower": "Slows the dead and leaves the ground burning.",
+    "rpg": "Every rocket also scatters six bomblets.",
+}
+RAPID = 0.035  # seconds between shots of the five-star guns that never seem to stop
+RAPID_GUNS = ("duals", "rifle", "lmg")
+TWICE = ("shotgun", "jack_shotgun")
+ECHO = 0.12  # seconds from a five-star shotgun's shot to its free second one
+PERK_PRICE = 10  # the last star costs this many first steps: it buys the trick
+TIER_PRICES = (12, 15, 18, 22, 28)  # the second set of stars, in first steps
+RPG_TIER_PRICES = (40_000, 60_000, 90_000, 130_000, 180_000)
+RPG_TIER_STEP = 0.5  # the rocket's damage comes from the second set alone
 
 
 class Gun:
@@ -86,20 +110,55 @@ class Gun:
         self.stars = 1
         self.mag_level = 0  # shop equipment
         self.spread_scale = 1.0
+        self.echo = 0.0  # seconds until the free second shot
+
+    @property
+    def maxed(self) -> bool:
+        return self.stars >= config.MAX_STARS
+
+    def has(self, key: str) -> bool:
+        """Is this that gun with its five-star trick?"""
+        return self.maxed and self.spec.key == key
+
+    @property
+    def shot(self) -> WeaponSpec:
+        """What leaves the barrel."""
+        return BY_KEY["shotgun"] if self.has("magnum") else self.spec
+
+    @property
+    def interval(self) -> float:
+        return RAPID if self.maxed and self.spec.key in RAPID_GUNS else self.spec.interval
+
+    @property
+    def beltfed(self) -> bool:
+        """All the ammo is in the gun: nothing to reload."""
+        return self.has("lmg")
 
     @property
     def mag(self) -> int:
-        return self.spec.mag + self.spec.mag_step * self.mag_level
+        base = BY_KEY["lmg"].mag if self.has("smg") else self.spec.mag
+        return base + self.spec.mag_step * self.mag_level
 
     @property
     def damage_scale(self) -> float:
-        return 1.0 + config.STAR_DAMAGE * (self.stars - 1)
+        extra = max(0, self.stars - config.MAX_STARS)  # stars of the second set
+        if self.spec.key == "rpg":  # its first set only widens the blast
+            return 1.0 + RPG_TIER_STEP * extra
+        if self.has("deagle"):
+            first = BY_KEY["sniper"].damage * (1 + config.STAR_DAMAGE) / self.spec.damage
+        else:
+            first = 1.0 + config.STAR_DAMAGE * (min(self.stars, config.MAX_STARS) - 1)
+        return first * (1 + config.TIER_STEP * extra)
 
     @property
     def upgrade_price(self) -> int | None:
-        if self.stars >= config.MAX_STARS:
+        if self.stars >= config.TOP_STARS:
             return None
-        return max(300, self.spec.price * 2 // 5) * self.stars
+        step = max(300, self.spec.price * 2 // 5)
+        if self.maxed:
+            tier = self.stars - config.MAX_STARS
+            return RPG_TIER_PRICES[tier] if self.spec.key == "rpg" else step * TIER_PRICES[tier]
+        return step * (PERK_PRICE if self.stars == config.MAX_STARS - 1 else self.stars)
 
     @property
     def reloading(self) -> bool:
@@ -135,6 +194,8 @@ class Gun:
         # Keep the remainder so full-auto holds its true rate at any frame rate.
         self.cooldown = max(self.cooldown - dt, -dt)
         self.bloom = max(0.0, self.bloom - self.spec.recovery * dt)
+        if self.beltfed and self.reserve:  # whatever is bought or picked up goes straight into the belt
+            self.rounds, self.reserve, self.reload_left = self.rounds + self.reserve, 0, 0.0
         if not self.reloading:
             return False
         self.reload_left -= dt * reload_rate
@@ -154,12 +215,25 @@ class Gun:
             if not self.spec.per_shell:
                 return None
             self.cancel_reload()  # shells can be interrupted by firing
-        spec = self.spec
-        spread = (spec.spread + self.bloom + (spec.move_spread if moving else 0.0)) * self.spread_scale
+        offsets = self._spray(moving, rng)
         self.rounds -= 1
-        self.cooldown = max(self.cooldown, -spec.interval) + spec.interval
-        self.bloom = min(spec.max_bloom, self.bloom + spec.bloom)
-        return [math.radians(rng.uniform(-spread, spread)) for _ in range(spec.pellets)]
+        self.cooldown = max(self.cooldown, -self.interval) + self.interval
+        self.bloom = min(self.spec.max_bloom, self.bloom + self.spec.bloom)
+        if self.maxed and self.spec.key in TWICE:
+            self.echo = ECHO
+        return offsets
+
+    def _spray(self, moving: bool, rng) -> list[float]:
+        shot = self.shot
+        spread = (shot.spread + self.bloom + (shot.move_spread if moving else 0.0)) * self.spread_scale
+        return [math.radians(rng.uniform(-spread, spread)) for _ in range(shot.pellets)]
+
+    def free_shot(self, dt: float, moving: bool, rng=random) -> list[float] | None:
+        """The second shot a five-star shotgun fires by itself; it costs no shell."""
+        if self.echo <= 0:
+            return None
+        self.echo -= dt
+        return None if self.echo > 0 else self._spray(moving, rng)
 
     def add_ammo(self) -> None:
         """One ammo pack. Carry as many as you can pay for."""

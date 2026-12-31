@@ -14,6 +14,11 @@ class Bullet:
         self.spec = spec
         self.travelled = 0.0
         self.pierce = spec.penetration
+        self.knockback = spec.knockback
+        self.blast = spec.blast  # explosion radius, 0 = none
+        self.reach = spec.reach
+        self.perk = ""  # the five-star trick this round carries: "grenade", "cluster", "ricochet", "slow", "embers"
+        self.owner = None
         self.hit: set[int] = set()
 
     @property
@@ -46,8 +51,10 @@ class Casing:
 class Effect:
     """Short-lived visual: "corpse", "blood" or "blast"."""
 
-    def __init__(self, kind: str, pos: Vector2, life: float, angle: float = 0.0, data: str = "") -> None:
+    def __init__(self, kind: str, pos: Vector2, life: float, angle: float = 0.0, data: str = "",
+                 size: float = 0.0) -> None:
         self.kind, self.pos, self.angle, self.data = kind, Vector2(pos), angle, data
+        self.size = size  # a blast's radius or a tracer's length
         self.life = life
         self.age = 0.0
 
@@ -69,10 +76,15 @@ class Thrown:
         self.pos = Vector2(start)
         self.fuse, self.flight = fuse, flight
         self.age = 0.0
+        self.owner = None  # whose stars it carries
+        self.splits = 0  # bomblets this bomblet bursts into
+        self.budget: dict | None = None  # boss uid -> what this grenade may still take, shared with its bomblets
+        self.damage: float | None = None  # a rocket's bomblet brings its own, not the thrown grenade's
+        self.wear = 0.0  # zombie-seconds a roll of wire has taken
 
 
 class Pool:
-    """A patch of ground that hurts: "fire" burns zombies, "toxic" burns the player."""
+    """A patch of ground that hurts: "fire" and "embers" burn zombies, "toxic" burns the player."""
 
     def __init__(self, kind: str, pos: Vector2, radius: float, life: float, damage: float,
                  delay: float = 0.0) -> None:
@@ -80,6 +92,7 @@ class Pool:
         self.life, self.damage = life, damage  # damage per second
         self.delay = delay  # warning time before it bites
         self.tick = 0.0
+        self.slow = 0.0  # > 0: the pace left to a zombie standing in it
 
 
 class Pickup:
