@@ -14,6 +14,7 @@ from systems.weapons import WEAPONS
 NAME_LENGTH = 14
 # what can be bought at home for one run, and its price in dog tags. The first gun is free anyway.
 SUPPLIES = {thing.key: thing.price // config.SUPPLY_RATE for thing in (*WEAPONS[1:], *THROWABLES)}
+PACKS = {thing.key: thing.pack for thing in THROWABLES}  # how many that price buys; a gun is one
 
 
 def clean_name(text: object) -> str:
@@ -89,8 +90,8 @@ class Profile:
                 return False
             self.owned.add(character.key)
         self.chosen = character.key
-        for key, count in list(self.loadout.items()):  # give back what this one has no use for
-            for _ in range(count - room(character, key)):
+        for key in list(self.loadout):  # give back what this one has no use for
+            while self.loadout.get(key, 0) > room(character, key):
                 self.unstock(key)
         self.save()
         return True
@@ -104,20 +105,20 @@ class Profile:
         return True
 
     def stock(self, key: str) -> bool:
-        """Buy one for the next run."""
-        count = self.loadout.get(key, 0)
-        if count >= room(BY_NAME[self.chosen], key) or self.tags < SUPPLIES[key]:
+        """Buy one pack for the next run."""
+        count, most = self.loadout.get(key, 0), room(BY_NAME[self.chosen], key)
+        if count >= most or self.tags < SUPPLIES[key]:
             return False
-        self.loadout[key] = count + 1
+        self.loadout[key] = min(most, count + PACKS.get(key, 1))
         return self.spend(SUPPLIES[key])
 
     def unstock(self, key: str) -> bool:
-        """Sell one back for what it cost: the run has not started."""
+        """Sell the last pack back for what it cost: the run has not started."""
         count = self.loadout.pop(key, 0)
         if not count:
             return False
-        if count > 1:
-            self.loadout[key] = count - 1
+        if left := count - ((count - 1) % PACKS.get(key, 1) + 1):  # the last pack may be a short one
+            self.loadout[key] = left
         self.bank(SUPPLIES[key])
         return True
 

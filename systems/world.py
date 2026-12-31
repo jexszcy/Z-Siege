@@ -238,12 +238,13 @@ class World:
 
     def buy_throwable(self, key: str) -> bool:
         spec, player = throwables.BY_KEY[key], self.player
-        if self.owned_count(key) >= throwables.capacity(player, key) or self.money < spec.price:
+        room = throwables.capacity(player, key) - self.owned_count(key)
+        if room <= 0 or self.money < spec.price:
             return False
         self.money -= spec.price
         if not player.throwables.get(player.throw_kind):
             player.throw_kind = key
-        player.throwables[key] = player.throwables.get(key, 0) + 1
+        player.throwables[key] = player.throwables.get(key, 0) + min(spec.pack, room)
         self.events.append("buy")
         return True
 

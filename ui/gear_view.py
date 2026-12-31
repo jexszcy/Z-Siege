@@ -8,7 +8,7 @@ import config
 from engine import asset_manager as assets, audio
 from engine.scene_manager import Scene
 from systems.characters import BY_NAME, room
-from systems.profile import SUPPLIES, Profile
+from systems.profile import PACKS, SUPPLIES, Profile
 from systems.throwables import THROWABLES
 from systems.weapons import WEAPONS
 from ui.widgets import (ALERT, AMBER, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, Clicks, button, draw_text,
@@ -124,7 +124,7 @@ class GearScene(Scene):
             elif i < GUNS and count:
                 label, colour = "Packed", SICK
             else:
-                label = f"{SUPPLIES[key]} tags"
+                label = f"{SUPPLIES[key]} tags" + (f" for {PACKS[key]}" if PACKS.get(key, 1) > 1 else "")
                 colour = AMBER if self.profile.tags >= SUPPLIES[key] and count < most else DIM
             draw_text(screen, label, 26, (rect.centerx, rect.y + 130), colour)
             if i >= GUNS and count:

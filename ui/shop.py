@@ -114,7 +114,7 @@ def quote(world: World, offer: Offer) -> Quote:
         most = throwables.capacity(world.player, thing.key)
         if world.owned_count(thing.key) >= most:
             return Quote("Full", None, f"You can carry {most}. The gear bag holds more.")
-        price, verb = thing.price, "Buy"
+        price, verb = thing.price, f"Buy {thing.pack}" if thing.pack > 1 else "Buy"
     elif offer.kind == "gear":
         key = throwables.THROWABLES[offer.index].key
         price = throwables.upgrade_price(world.player, key)

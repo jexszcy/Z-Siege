@@ -1805,6 +1805,23 @@ def test_starting_gear_and_buy_back() -> None:
     assert world.player.hp == world.player.max_hp, "untouchable"
 
 
+def test_wire_in_pairs_and_pay() -> None:
+    Path(os.environ["ZSIEGE_SAVE"]).unlink(missing_ok=True)
+    profile = Profile.load()
+    profile.bank(1000)
+    for packed in (2, 4, 5):
+        assert profile.stock("wire") and profile.loadout["wire"] == packed
+    assert not profile.stock("wire")
+    for left in (4, 2, 0):
+        assert profile.unstock("wire") and profile.loadout.get("wire", 0) == left
+    assert profile.tags == 1000, "sold back for what they cost"
+
+    world = new_world()
+    world.money = 1000
+    assert world.buy_throwable("wire") and world.player.throwables["wire"] == 2
+    assert waves.thrift(1) == 1.0 and waves.thrift(20) == waves.thrift(50) == 0.5
+
+
 def main() -> None:
     pygame.init()
     pygame.display.set_mode((config.WIDTH, config.HEIGHT))
