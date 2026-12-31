@@ -43,8 +43,8 @@ def _wave(screen: pygame.Surface, world: World) -> None:
         title, note = f"WAVE {world.wave}", f"{world.remaining} zombies left"
         if world.boss_due:
             note += "  ·  boss coming"
-        if waves.tier(world.wave):
-            title += f"  ·  RAGE {waves.tier(world.wave)}"
+        if waves.rage(world.wave):
+            title += f"  ·  RAGE {waves.rage(world.wave)}"
     else:
         title = f"WAVE {world.wave + 1} IN {math.ceil(world.break_left)}s"
         note = "Space: start now    B: shop"
@@ -119,13 +119,12 @@ def _boss_bar(screen: pygame.Surface, world: World) -> None:
 def _rage_banner(screen: pygame.Surface, world: World) -> None:
     """Say what just changed, the first seconds of every fifth wave."""
     wave = world.wave
-    if world.quest or not (world.in_wave and world.wave_time < 4.0 and waves.tier(wave) > waves.tier(max(1, wave - 1))):
+    if world.quest or not (world.in_wave and world.wave_time < 4.0 and waves.rage(wave)):
         return
-    gained = [round((scale(wave) / scale(wave - 1) - 1) * 100)
-              for scale in (waves.hp_scale, waves.speed_scale, waves.damage_scale)]
-    draw_text(screen, f"RAGE {waves.tier(wave)}", 64, (config.WIDTH // 2, 150), RAGE_COLOURS[min(waves.tier(wave), 3)],
+    gained = [round((more - 1) * 100) for more in waves.RAGE_WAVE]
+    draw_text(screen, f"RAGE {waves.rage(wave)}", 64, (config.WIDTH // 2, 150), RAGE_COLOURS[min(waves.rage(wave), 3)],
               face="title")
-    draw_text(screen, "Zombies: +{}% health   +{}% speed   +{}% damage".format(*gained), 30,
+    draw_text(screen, "This wave: +{}% speed   +{}% damage   +{}% attack rate".format(*gained), 30,
               (config.WIDTH // 2, 200), BONE)
     draw_text(screen, "They cut you off and lunge. Sidestep the crouch.", 24, (config.WIDTH // 2, 232), AMBER)
 

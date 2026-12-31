@@ -184,7 +184,7 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
     # Flyers last, so they pass over everyone else.
     for zombie in sorted(world.zombies, key=lambda z: z.airborne):
         if camera.sees(zombie.pos, 120):
-            _draw_zombie(screen, theme, zombie, camera, min(3, waves.tier(max(world.wave, 1))))
+            _draw_zombie(screen, theme, zombie, camera, 0 if world.quest else min(3, waves.rage(world.wave)))
 
     viewer = world.player
     for player in world.standing() or [viewer]:

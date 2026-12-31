@@ -135,11 +135,11 @@ starts again; run from source it opens the release page. Releases are made with 
   and pay more dog tags. Their bosses get 30% (contagious) or 50% (deadly) more health, damage and
   speed on top, in quests too.
 - Endless waves. Health refills when each wave starts, and clearing one pays a bonus.
-  Zombies grow a little every wave. Every 5 waves (6, 11, 16, ...) they gain a rage level: about +35%
-  health, +14% speed and +25% damage on top, a coloured light under their feet and a banner saying so.
-  From rage 1 they also head for where the player is going, and lunge when close (a flash, then a dash
+  Zombies grow a little every wave: health, speed and damage. Every 5th wave (5, 10, 15, ...) is a
+  rage wave: for that wave only they are 25% faster, hit 30% harder, swing 35% faster and lunge twice
+  as often, with a coloured light under their feet and a banner saying so. From wave 6 they also head for where the player is going, and lunge when close (a flash, then a dash
   along a fixed line: sidestep it). Zombies come in from their own side from the first wave, more widely
-  from rage 1. More can be on the map at once (40, then 50, 60, 70). Late runners outpace a player
+  from wave 6. More can be on the map at once (40, then 50, 60, 70). Late runners outpace a player
   without the speed boost. Kill money grows with their toughness. A zombie that touches the player hits
   at once, then again at its own pace. Off screen they rush, so they can spawn anywhere on the map
   without trickling in.

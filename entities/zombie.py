@@ -93,6 +93,7 @@ class Zombie:
         self.boss = None  # systems.bosses.Boss
         self.introduced = False  # its banner has been shown
         self.raged = False
+        self.mad = False  # came on a rage wave
         self.haste = 1.0  # > 1 once a boss is enraged
         self.timers: dict[str, float] = {}  # seconds until each boss trick is ready
         self.slam = 0.0  # seconds left of a slam's warning

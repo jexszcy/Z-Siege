@@ -1,10 +1,11 @@
-"""What each wave sends. Zombies grow a little every wave, and jump a whole rage level every five."""
+"""What each wave sends. Zombies grow a little every wave, and every fifth wave they go wild."""
 
 import random
 
 from entities.zombie import KINDS
 
-STEP = 5  # waves between the bigger jumps
+STEP = 5  # waves between rage waves
+RAGE_WAVE = (1.25, 1.3, 1.35)  # that wave only: speed, damage, how often they swing and lunge
 
 
 # survival's difficulties: (how many, health, speed, damage, dog tags). Speed rises less than the rest:
@@ -19,20 +20,25 @@ def tier(wave: int) -> int:
     return (wave - 1) // STEP
 
 
+def rage(wave: int) -> int:
+    """0, or on every fifth wave which rage wave this is."""
+    return 0 if wave % STEP else wave // STEP
+
+
 def wave_size(wave: int) -> int:
     return min(90, 8 + 5 * (wave - 1))
 
 
 def hp_scale(wave: int) -> float:
-    return (1.0 + 0.08 * (wave - 1)) * (1.0 + 0.35 * tier(wave))
+    return (1.0 + 0.08 * (wave - 1)) * (1.0 + 0.07 * (wave - 1))
 
 
 def speed_scale(wave: int) -> float:
-    return min(1.6, 1.0 + 0.01 * (wave - 1) + 0.14 * tier(wave))
+    return min(1.6, 1.0 + 0.038 * (wave - 1))
 
 
 def damage_scale(wave: int) -> float:
-    return 1.0 + 0.25 * min(tier(wave), 5)
+    return 1.0 + 0.05 * min(wave - 1, 25)
 
 
 def max_alive(wave: int) -> int:

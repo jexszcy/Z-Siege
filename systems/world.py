@@ -556,8 +556,8 @@ class World:
                             if player.hp > 0 else player.max_hp / 2
                         characters.restock(player.character, player)
                 self.events.append("wave")
-                if self.wave > 1 and waves.tier(self.wave) > waves.tier(self.wave - 1):
-                    self.events.append("rage")  # the dead step up a level
+                if waves.rage(self.wave):
+                    self.events.append("rage")  # the dead go wild for this one
             return
         self.wave_time += dt
         self.spawn_timer -= dt
@@ -611,6 +611,12 @@ class World:
                         waves.speed_scale(wave) * speed, waves.damage_scale(wave) * damage)
         if self.quest:
             self.quest.toughen(self, zombie)
+        elif waves.rage(wave):
+            pace, bite, haste = waves.RAGE_WAVE
+            zombie.mad, zombie.haste = True, haste
+            zombie.speed_scale *= pace
+            zombie.speed = min(zombie.speed * pace, 200.0)
+            zombie.damage *= bite
         zombie.flank = self.rng.uniform(-1, 1)
         return zombie
 
@@ -1421,10 +1427,11 @@ class World:
             if zombie.cooldown < kind.interval / 2:
                 zombie.cooldown = min(kind.interval / 2, zombie.cooldown + dt / 4)
             self._unjam(zombie, dt)
-            if (sees and distance <= config.LUNGE_RANGE and zombie.lunge_wait <= 0 and waves.tier(self.wave)
+            reach = config.LUNGE_RANGE * (1.5 if zombie.mad else 1.0)
+            if (sees and distance <= reach and zombie.lunge_wait <= 0 and (zombie.mad or waves.tier(self.wave))
                     and not (kind.charges or kind.shoot_range or zombie.boss)):
                 zombie.lunge = config.LUNGE_WINDUP + config.LUNGE_TIME
-                zombie.lunge_wait = config.LUNGE_EVERY
+                zombie.lunge_wait = config.LUNGE_EVERY / (2 if zombie.mad else 1)
                 zombie.lunge_dir = (player.pos - zombie.pos).normalize()
                 self.events.append("lunge")
                 return
@@ -1434,7 +1441,7 @@ class World:
 
     def _intercept(self, zombie: Zombie, distance: float) -> Vector2:
         """Where to run: ahead of the player, each from its own side, so fleeing in a line stops working."""
-        rage = waves.tier(max(self.wave, 1))
+        rage = max(waves.tier(max(self.wave, 1)), 2 if zombie.mad else 0)
         aim = self.player.pos + self.player.velocity * min(1.0, distance / zombie.speed) * min(0.8, 0.4 * rage)
         toward = aim - zombie.pos
         if distance > 70 and toward.length_squared() > 0:

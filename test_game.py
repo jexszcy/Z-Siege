@@ -556,12 +556,11 @@ def test_toughness_steps() -> None:
     for wave in range(1, 30):
         assert waves.hp_scale(wave + 1) > waves.hp_scale(wave)
         assert waves.speed_scale(wave + 1) >= waves.speed_scale(wave)
-    assert waves.hp_scale(6) - waves.hp_scale(5) > 2 * (waves.hp_scale(5) - waves.hp_scale(4)), "a step every 5"
     assert waves.speed_scale(100) == 1.6 and waves.damage_scale(100) == 2.25, "not absurd"
-    for wave in (6, 11, 16):  # each rage level is one you can feel
-        assert waves.hp_scale(wave) / waves.hp_scale(wave - 1) > 1.25
-        assert waves.speed_scale(wave) - waves.speed_scale(wave - 1) > 0.1
-        assert waves.damage_scale(wave) - waves.damage_scale(wave - 1) >= 0.25
+    for wave in range(2, 20):  # everything grows every wave
+        assert waves.speed_scale(wave) > waves.speed_scale(wave - 1)
+        assert waves.damage_scale(wave) > waves.damage_scale(wave - 1)
+    assert [waves.rage(w) for w in (4, 5, 6, 10)] == [0, 1, 0, 2]
     world = new_world()
     world.wave = 11
     assert world.spawn("runner", world.player.pos).speed > config.PLAYER_SPEED, "late runners catch a plain runner"
