@@ -191,6 +191,9 @@ def draw_world(screen: pygame.Surface, world: World, camera: Camera) -> None:
         world.player = player
         _draw_player(screen, world, camera)
     world.player = viewer
+    for friend in world.companions:
+        if camera.sees(friend.pos, 80):
+            _draw_companion(screen, world, camera, friend)
     _draw_airborne(screen, world, camera)
 
     for bolt in world.bolts:
@@ -436,6 +439,24 @@ def _draw_pickups(screen: pygame.Surface, world: World, camera: Camera) -> None:
         screen.blit(halo, halo.get_rect(center=pos), special_flags=pygame.BLEND_ADD)
         picture = _drop(pickup.kind)
         screen.blit(picture, picture.get_rect(center=(pos.x, pos.y - 6 + math.sin(ticks / 220) * 5)))
+
+
+def _draw_companion(screen: pygame.Surface, world: World, camera: Camera, friend) -> None:
+    gun, survivor = friend.gun, friend.character.key
+    if gun.reloading:
+        row, col = 1, min(FRAMES - 1, int((1 - gun.reload_left / gun.reload_total) * FRAMES))
+    else:
+        row, col = 0, frame_index(friend.walk_time, 14, FRAMES) if friend.walk_time else STANDING
+    pos = camera.to_screen(friend.pos)
+    screen.blit(_shadow(23), _shadow(23).get_rect(center=pos))
+    blit_turned(screen, *player_art(survivor, gun.spec.key), row, col, friend.angle, pos)
+    number = [c for c in world.companions if c.owner is friend.owner].index(friend) + 1
+    draw_text(screen, f"#{number}", 22, (pos.x, pos.y - 46), GREEN)
+    if friend.flash > 0 and gun.spec.style != "flame":
+        reach = assets.meta("sprites/player.json")["muzzle"][survivor][GUN_ROWS[gun.spec.key]]
+        muzzle = pos + heading(friend.angle) * reach
+        screen.blit(_glow(60), _glow(60).get_rect(center=muzzle), special_flags=pygame.BLEND_ADD)
+        pygame.draw.circle(screen, (255, 252, 220), muzzle, 6)
 
 
 def _draw_player(screen: pygame.Surface, world: World, camera: Camera) -> None:

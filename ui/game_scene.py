@@ -76,6 +76,8 @@ class PlayScene(Scene):
             self._click(event)
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.fire_held = False
+            if self.shop_open:
+                self.shop.release(event.pos)
         elif event.type == pygame.MOUSEWHEEL and self._playing and event.y:
             self.act("switch", -1 if event.y > 0 else 1)
         elif event.type == pygame.WINDOWFOCUSLOST and self._playing:
@@ -149,6 +151,12 @@ class PlayScene(Scene):
                 self._to_title()
         elif key == pygame.K_b and not self.paused:
             self.shop_open = not self.shop_open
+            self.shop.show_team(False)
+            self.fire_held = False
+            audio.play("ui_open" if self.shop_open else "ui_back")
+        elif key == pygame.K_t and not self.paused:
+            self.shop_open = not (self.shop_open and self.shop.team_open)
+            self.shop.show_team(self.shop_open)
             self.fire_held = False
             audio.play("ui_open" if self.shop_open else "ui_back")
         elif key == pygame.K_ESCAPE:

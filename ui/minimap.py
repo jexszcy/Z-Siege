@@ -81,6 +81,9 @@ class MiniMap:
                 screen.fill(colour, (self.rect.x + x * self.scale - 1, self.rect.y + y * self.scale - 1,
                                      size + 2, size + 2))
 
+        for friend in world.companions:
+            pygame.draw.circle(screen, (150, 198, 80), self.point(friend.pos), 3)
+
         for pickup in world.pickups:
             here = self.point(pickup.pos)
             colour = (90, 255, 140) if pickup.kind == "med" else (255, 205, 60)

@@ -197,6 +197,10 @@ starts again; run from source it opens the release page. Releases are made with 
   the blast. Its bomblets take a quarter of the rocket's damage, not the thrown cluster's.
 - One cluster grenade takes a quarter of a boss's full health at most.
 - Critical hits for the one-round guns: SIG 15% x2, Desert Eagle 20% x2.5, Colt 25% x3, Remington 700 35% x3.
+- Each boss killed brings a companion (`systems/companions.py`, three at most): a random survivor who follows
+  and shoots from a spot of their own near you, changing it every few seconds. Zombies ignore them. T, or Team in
+  the shop, shows your guns and companions: drag a gun onto one (or click both) to hand it over. You no longer
+  carry it and it spends your ammo until you take it back. Without ammo they use their own pistol.
 - Barbed wire wears out: 40 zombie-seconds, 20 more per star. A five-star mine is back 25 s after it goes off.
 - Each throwable has 1 to 5 stars too (`systems/throwables.py`). Frag, cluster, mine and molotov: more damage
   and a wider blast. At five: cluster bomblets burst into more, a mine is replaced where it went off (Q picks it

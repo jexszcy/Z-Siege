@@ -49,11 +49,14 @@ class Player:
                 + ((config.SNIPER_VIEW_MAXED if self.gun.maxed else config.SNIPER_VIEW)
                    if self.gun.spec.aim_line else 0.0))
 
+    def fit(self, gun: Gun) -> None:
+        gun.spread_scale = 1 - config.ACCURACY_STEP * self.levels.get("accuracy", 0)
+        gun.mag_level = self.levels.get("magazine", 0)
+
     def equip(self) -> None:
         """Fit the stabiliser and magazines to every gun carried."""
         for gun in self.guns:
-            gun.spread_scale = 1 - config.ACCURACY_STEP * self.levels.get("accuracy", 0)
-            gun.mag_level = self.levels.get("magazine", 0)
+            self.fit(gun)
 
     @property
     def gun(self) -> Gun:

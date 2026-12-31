@@ -13,6 +13,7 @@ from engine import asset_manager as assets, audio
 from systems import items, throwables
 from systems.weapons import CRITS, PERKS, TWICE, WEAPONS, Gun, WeaponSpec
 from systems.world import World
+from ui.team import TeamView
 from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button,
                         draw_bar, draw_stars, draw_text, plate, shade, wrap)
 
@@ -59,6 +60,7 @@ MAX_RPM = max(60 / w.interval for w in WEAPONS if w.style != "flame")
 PANEL_RECT = pygame.Rect(900, 96, 356, 600)
 BUY_RECT = pygame.Rect(PANEL_RECT.x + 16, PANEL_RECT.bottom - 92, PANEL_RECT.width - 32, 56)
 CLOSE_RECT = pygame.Rect(1096, 28, 160, 44)
+TEAM_RECT = pygame.Rect(912, 28, 168, 44)
 
 
 @dataclass(frozen=True)
@@ -127,7 +129,7 @@ def quote(world: World, offer: Offer) -> Quote:
             verb = f"Upgrade to {level + 1} stars"
     else:
         spec = WEAPONS[offer.index]
-        gun = world.player.owned(spec.name)
+        gun = world.gun_of(spec.name)
         if offer.kind == "ammo":
             price, verb = spec.ammo_price, f"Buy {spec.reserve} rounds"
             if not gun:
@@ -150,13 +152,29 @@ class ShopView:
         self._last_click: tuple[Offer | None, int] = (None, -10_000)
         self._bought: tuple[Offer | None, int, int] = (None, -10_000, 0)  # offer, time, price
         self._refused: tuple[Offer | None, int, str] = (None, -10_000, "")
+        self.team = TeamView(world, self.act)
+        self.team_open = False
+
+    def show_team(self, on: bool) -> None:
+        self.team_open = on
+        self.team.reset()
 
     # -- input -----------------------------------------------------------
+
+    def release(self, pos: tuple) -> None:
+        if self.team_open:
+            self.team.release(pos)
 
     def click(self, pos: tuple, now: int) -> bool:
         """Handle a left click. False when the player asked to close the shop."""
         if CLOSE_RECT.collidepoint(pos):
             return False
+        if TEAM_RECT.collidepoint(pos):
+            self.show_team(not self.team_open)
+            return True
+        if self.team_open:
+            self.team.press(pos)
+            return True
         if BUY_RECT.collidepoint(pos):
             self.buy(self.selected, now)
             return True
@@ -173,6 +191,8 @@ class ShopView:
         return True
 
     def key(self, key: int, now: int) -> None:
+        if self.team_open:  # mouse only: Enter must not buy something unseen
+            return
         if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.buy(self.selected, now)
             return
@@ -208,7 +228,7 @@ class ShopView:
             self.act("upgrade_gear", throwables.THROWABLES[offer.index].key)
         elif offer.kind == "ammo":
             self.act("buy_ammo", offer.index)
-        elif self.world.player.owned(WEAPONS[offer.index].name):
+        elif self.world.gun_of(WEAPONS[offer.index].name):
             self.act("upgrade_gun", offer.index)
         else:
             self.act("buy_gun", offer.index)
@@ -220,6 +240,9 @@ class ShopView:
     def draw(self, screen: pygame.Surface, mouse: tuple, now: int) -> None:
         shade(screen, 205, (10, 8, 6))
         self._header(screen, mouse)
+        if self.team_open:
+            self.team.draw(screen, mouse)
+            return
         for label, y in (("Weapons", 96), ("Gear   (right click uses, F switches, Q picks up wire and your barricades)", 440),
                          ("Supplies and upgrades", 556)):
             draw_text(screen, label, 22, (24, y), DIM, "midleft")
@@ -238,7 +261,7 @@ class ShopView:
 
     def _header(self, screen: pygame.Surface, mouse: tuple) -> None:
         player = self.world.player
-        draw_text(screen, "SHOP", 46, (24, 50), BONE, "midleft", "title")
+        draw_text(screen, "TEAM" if self.team_open else "SHOP", 46, (24, 50), BONE, "midleft", "title")
         for y, label, value, limit, color in (
             (38, "Health", player.hp, player.max_hp, BLOOD),
             (64, "Armor", player.armor, player.max_armor, ARMOR),
@@ -247,6 +270,7 @@ class ShopView:
             draw_bar(screen, (268, y - 6, 190, 12), value / limit, color)
             draw_text(screen, f"{value:.0f} / {limit:.0f}", 22, (470, y), BONE, "midleft")
         draw_text(screen, f"${self.world.money}", 46, (884, 50), AMBER, "midright", "title")
+        button(screen, TEAM_RECT, "Back to shop" if self.team_open else "Team  (T)", "plain", mouse)
         button(screen, CLOSE_RECT, "Close  (B)", "plain", mouse)
 
     def _no_ammo(self, screen: pygame.Surface, rect: pygame.Rect) -> None:
@@ -288,9 +312,11 @@ class ShopView:
 
     def _gun_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         spec = WEAPONS[offer.index]
-        gun = self.world.player.owned(spec.name)
+        gun = self.world.gun_of(spec.name)
         if gun:
-            tag = "Equipped" if gun is self.world.player.gun else "Owned"
+            holder = self.world.holder(spec.name)
+            tag = f"#{self.world.friends().index(holder) + 1} {holder.character.name}" if holder \
+                else "Equipped" if gun is self.world.player.gun else "Owned"
             draw_text(screen, tag, 16, (rect.x + 8, rect.y + 11), SICK, "midleft")
         self._picture(screen, spec.key, (rect.centerx, rect.y + 38), 124, 42)
         draw_text(screen, spec.name, 20, (rect.centerx, rect.y + 68))
@@ -303,7 +329,7 @@ class ShopView:
 
     def _ammo_card(self, screen: pygame.Surface, offer: Offer, rect: pygame.Rect, deal: Quote) -> None:
         spec = WEAPONS[offer.index]
-        gun = self.world.player.owned(spec.name)
+        gun = self.world.gun_of(spec.name)
         self._picture(screen, "ammo", (rect.x + 20, rect.centery), 26, 24, faded=not gun)
         draw_text(screen, f"+{spec.reserve}", 20, (rect.x + 38, rect.centery), BONE if gun else DIM, "midleft")
         self._price(screen, deal, (rect.right - 8, rect.centery), "midright")
@@ -355,7 +381,7 @@ class ShopView:
                 note = throwables.UPGRADE_NOTES[thing.key]
         else:
             spec = WEAPONS[offer.index]
-            gun = player.owned(spec.name)
+            gun = self.world.gun_of(spec.name)
             name, picture = spec.name, spec.key
             note = GUN_NOTES[spec.key]
             if spec.key in CRITS:

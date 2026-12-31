@@ -12,8 +12,9 @@ from entities.player import Player
 from entities.projectile import Bolt, Bullet, Casing, Effect, Pickup, Pool, Thrown
 from entities.zombie import KINDS, Zombie
 from maps.generator import Cell, GameMap
-from systems import bosses, characters, items, quests, throwables, waves
+from systems import bosses, characters, companions, items, quests, throwables, waves
 from systems.barricades import Barricade
+from systems.companions import Companion
 from systems.pathfinding import flow_search, neighbours
 from systems.weapons import CRITS, WEAPONS, Gun
 
@@ -57,7 +58,7 @@ class World:
     """
 
     ACTIONS = ("reload", "switch", "buy_gun", "buy_ammo", "upgrade_gun", "buy_item", "buy_throwable",
-               "upgrade_gear", "pick_up", "cycle_throwable", "throw", "skip_break")
+               "upgrade_gear", "hand_over", "pick_up", "cycle_throwable", "throw", "skip_break")
     PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
 
     def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
@@ -73,6 +74,7 @@ class World:
             characters.equip(player.character, player)
             self.players.append(player)
         self.local = 0  # which of them is at this keyboard
+        self.companions: list[Companion] = []
         self.player = self.players[0]
         self.barricades = [Barricade(cells) for cells in game_map.barricade_cells]
         self.barricade_at: dict[Cell, Barricade] = {c: b for b in self.barricades for c in b.cells}
@@ -150,6 +152,7 @@ class World:
 
     def leave(self, who: int) -> None:
         self.players[who].gone, self.players[who].hp = True, 0.0
+        self.companions = [c for c in self.companions if c.owner is not self.players[who]]
         if self.quest:
             self.quest.dropped(self, who)
 
@@ -159,6 +162,7 @@ class World:
                  [(p.pos.x, p.pos.y, p.hp, p.money) for p in self.players],
                  [(z.pos.x, z.pos.y, z.hp) for z in self.zombies],
                  [(b.cells[0], b.hp) for b in self.barricades],
+                 [(c.pos.x, c.pos.y) for c in self.companions],
                  self.quest.state() if self.quest else ())
         return zlib.crc32(repr(state).encode())
 
@@ -178,7 +182,7 @@ class World:
 
     def buy_gun(self, index: int) -> bool:
         spec = WEAPONS[index]
-        if self.player.owned(spec.name) or self.money < spec.price:
+        if self.gun_of(spec.name) or self.money < spec.price:
             return False
         self.money -= spec.price
         self.player.gun.cancel_reload()
@@ -190,7 +194,7 @@ class World:
 
     def buy_ammo(self, index: int) -> bool:
         spec = WEAPONS[index]
-        gun = self.player.owned(spec.name)
+        gun = self.gun_of(spec.name)
         if not gun or gun.reserve is None or self.money < spec.ammo_price:
             return False
         self.money -= spec.ammo_price
@@ -199,7 +203,7 @@ class World:
         return True
 
     def upgrade_gun(self, index: int) -> bool:
-        gun = self.player.owned(WEAPONS[index].name)
+        gun = self.gun_of(WEAPONS[index].name)
         if not gun or gun.upgrade_price is None or self.money < gun.upgrade_price:
             return False
         self.money -= gun.upgrade_price
@@ -214,6 +218,10 @@ class World:
             return False
         self.money -= cost
         items.apply(item, self.player, self.barricades)
+        for friend in self.friends():
+            for gun in (friend.sidearm, friend.lent):
+                if gun:
+                    self.player.fit(gun)
         self.events.append("buy")
         return True
 
@@ -226,6 +234,43 @@ class World:
             player.throw_kind = key
         player.throwables[key] = player.throwables.get(key, 0) + 1
         self.events.append("buy")
+        return True
+
+    def friends(self) -> list[Companion]:
+        return [c for c in self.companions if c.owner is self.player]
+
+    def holder(self, name: str) -> Companion | None:
+        """Which of your companions has that gun."""
+        return next((c for c in self.friends() if c.lent and c.lent.spec.name == name), None)
+
+    def gun_of(self, name: str) -> Gun | None:
+        """A gun you bought, whether it is in your hands or a companion's."""
+        friend = self.holder(name)
+        return friend.lent if friend else self.player.owned(name)
+
+    def hand_over(self, index: int, slot: int) -> bool:
+        """Give a gun to your companion number slot, or take it back if they already hold it."""
+        name, friends = WEAPONS[index].name, self.friends()
+        gun, holder = self.gun_of(name), self.holder(name)
+        if not gun or slot >= len(friends) or (not holder and len(self.player.guns) < 2):  # keep one for yourself
+            return False
+        taker = friends[slot]
+        gun.cancel_reload()
+        gun.echo = 0.0
+        if holder:
+            holder.lent = None
+        else:
+            current = self.player.gun
+            self.player.guns.remove(gun)
+            self.player.index = self.player.guns.index(current) if current is not gun \
+                else min(self.player.index, len(self.player.guns) - 1)
+        if taker is holder:
+            self.player.guns.append(gun)
+        else:
+            if taker.lent:
+                self.player.guns.append(taker.lent)
+            taker.lent = gun
+        self.events.append("switch")
         return True
 
     def upgrade_gear(self, key: str) -> bool:
@@ -413,6 +458,8 @@ class World:
         for self.player, wanted in zip(self.players, controls):
             if self.player.hp > 0:
                 self._update_player(dt, wanted)
+        for friend in self.companions:
+            self._update_companion(dt, friend)
         self._update_bullets(dt)
         self._update_thrown(dt)
         self._update_pools(dt)
@@ -646,31 +693,89 @@ class World:
                 other.echo = 0.0  # a second shot is not saved for later
         free = gun.free_shot(dt, moving, self.rng)
         if free is not None:
-            self._volley(gun, free)
+            self._volley(gun, free, player, player)
         offsets = gun.fire(controls.fire_pressed, controls.fire_held, moving, self.rng)
         if offsets is None:
             if controls.fire_pressed and not gun.rounds and not gun.reloading:
                 self.events.append("dry")
             return
-        self._volley(gun, offsets)
+        self._volley(gun, offsets, player, player)
 
-    def _volley(self, gun: Gun, offsets: list[float]) -> None:
-        player = self.player
-        origin = player.pos + gun.side() * heading(player.angle + math.pi / 2)
-        bullets = [Bullet(origin, player.angle + offset, gun.shot, gun.damage_scale) for offset in offsets]
-        self._arm_rounds(gun, bullets)
+    def _volley(self, gun: Gun, offsets: list[float], shooter: Player | Companion, owner: Player) -> None:
+        origin = shooter.pos + gun.side() * heading(shooter.angle + math.pi / 2)
+        bullets = [Bullet(origin, shooter.angle + offset, gun.shot, gun.damage_scale) for offset in offsets]
+        self._arm_rounds(gun, bullets, owner)
         self.bullets += bullets
         if gun.spec.style == "bullet":
-            self.casings.append(Casing(player.pos + heading(player.angle) * 18, player.angle))
-        self.move(player.pos, heading(player.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS, player=True)
-        player.flash = config.FLASH_TIME
+            self.casings.append(Casing(shooter.pos + heading(shooter.angle) * 18, shooter.angle))
+        self.move(shooter.pos, heading(shooter.angle) * -gun.spec.recoil_push, config.PLAYER_RADIUS, player=True)
+        shooter.flash = config.FLASH_TIME
         self.events.append(gun.spec.key)
 
-    def _arm_rounds(self, gun: Gun, bullets: list[Bullet]) -> None:
+    def _recruit(self) -> None:
+        """A boss is down: somebody comes out to help."""
+        team = [p for p in self.players if not p.gone]
+        if len(self.companions) >= companions.MOST or not team:
+            return
+        owner = team[len(self.companions) % len(team)]
+        friend = Companion(self.rng.choice(characters.ROSTER), owner, owner.pos)
+        owner.fit(friend.sidearm)
+        self.companions.append(friend)
+        self.effects.append(Effect("summon", friend.pos, 0.6))
+        self.effects.append(Effect("text", friend.pos, 2.5, data=f"{friend.character.name} joins you. T: give them a gun"))
+        self.events.append("revive")
+
+    def _pick_spot(self, friend: Companion) -> None:
+        """Anywhere round the one they follow, clear of walls and of the other companions."""
+        owner = friend.owner
+        others = [c.offset for c in self.companions if c is not friend and c.owner is owner]
+        for _ in range(8):  # the last try stands, good or not
+            offset = heading(self.rng.uniform(0, math.tau)) * self.rng.uniform(companions.NEAR, companions.FAR)
+            if all(offset.distance_to(o) >= companions.APART for o in others) \
+                    and self.wall_fraction(owner.pos, owner.pos + offset) is None:
+                break
+        friend.offset, friend.stay = offset, self.rng.uniform(*companions.STAY)
+
+    def _update_companion(self, dt: float, friend: Companion) -> None:
+        """Keep near the one they follow and shoot the nearest of the dead in sight."""
+        owner = friend.owner
+        friend.flash = max(0.0, friend.flash - dt)
+        friend.stay -= dt
+        if friend.stay <= 0:
+            self._pick_spot(friend)
+        gap = owner.pos + friend.offset - friend.pos
+        distance = gap.length()
+        before = Vector2(friend.pos)
+        if distance > companions.LOST:
+            friend.pos.update(owner.pos)
+        elif distance > 8:
+            step = min(distance, owner.speed * 1.15 * dt)
+            self.move(friend.pos, gap * (step / distance), config.PLAYER_RADIUS, player=True)
+        friend.walk_time = friend.walk_time + dt if friend.pos != before else 0.0
+        for gun in (friend.sidearm, friend.lent):
+            if gun:
+                gun.update(dt, owner.reload_rate)
+        gun = friend.gun
+        if not gun.rounds:
+            gun.start_reload()
+        target = self._nearest_seen(friend.pos, min(companions.SIGHT, gun.spec.reach))
+        if not target:
+            friend.angle = owner.angle
+            return
+        aim = target.pos - friend.pos
+        friend.angle = math.atan2(aim.y, aim.x)
+        free = gun.free_shot(dt, False, self.rng)
+        if free is not None:
+            self._volley(gun, free, friend, owner)
+        offsets = gun.fire(True, True, False, self.rng)
+        if offsets is not None:
+            self._volley(gun, offsets, friend, owner)
+
+    def _arm_rounds(self, gun: Gun, bullets: list[Bullet], owner: Player) -> None:
         """What the stars add to the rounds just fired."""
-        key, player = gun.spec.key, self.player
+        key = gun.spec.key
         for bullet in bullets:
-            bullet.owner = player
+            bullet.owner = owner
             if key == "rpg":  # every star of the first set widens the blast
                 bullet.blast *= 1 + config.RADIUS_STEP * (min(gun.stars, config.MAX_STARS) - 1)
         chance, times = CRITS.get(key, (0.0, 1.0))
@@ -693,7 +798,7 @@ class World:
             bullets[0].perk = "ricochet"
         elif key == "pistol" and not gun.rounds:  # the last one in the magazine
             bullets[0].perk = "grenade"
-            bullets[0].blast = throwables.BY_KEY["frag"].radius * throwables.width(player, "frag")
+            bullets[0].blast = throwables.BY_KEY["frag"].radius * throwables.width(owner, "frag")
             bullets[0].reach = throwables.THROW_RANGE
 
     def repair_target(self) -> Barricade | None:
@@ -853,6 +958,8 @@ class World:
             return
         zombie.dead = True
         self._number(zombie)
+        if zombie.boss:
+            self._recruit()
         self.kills += 1
         self.earned += zombie.reward
         for player in self.players:  # a team does not squabble over who got the last shot
