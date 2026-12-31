@@ -15,7 +15,7 @@ from maps.generator import Cell, GameMap
 from systems import bosses, characters, items, quests, throwables, waves
 from systems.barricades import Barricade
 from systems.pathfinding import flow_search, neighbours
-from systems.weapons import WEAPONS, Gun
+from systems.weapons import CRITS, WEAPONS, Gun
 
 RICOCHETS = 10  # zombies a five-star sniper round jumps to
 RICOCHET_REACH = 320.0  # px from one to the next
@@ -671,6 +671,11 @@ class World:
             bullet.owner = player
             if key == "rpg":  # every star of the first set widens the blast
                 bullet.blast *= 1 + config.RADIUS_STEP * (min(gun.stars, config.MAX_STARS) - 1)
+        chance, times = CRITS.get(key, (0.0, 1.0))
+        for bullet in bullets:
+            if chance and self.rng.random() < chance:
+                bullet.scale *= times
+                bullet.crit = True
         if not gun.maxed:
             return
         for bullet in bullets:

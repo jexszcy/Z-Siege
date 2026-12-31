@@ -17,6 +17,7 @@ class Bullet:
         self.knockback = spec.knockback
         self.blast = spec.blast  # explosion radius, 0 = none
         self.reach = spec.reach
+        self.crit = False
         self.perk = ""  # the five-star trick this round carries: "grenade", "cluster", "ricochet", "slow", "embers"
         self.owner = None
         self.hit: set[int] = set()

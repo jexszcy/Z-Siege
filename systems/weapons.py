@@ -92,6 +92,8 @@ RAPID = 0.035  # seconds between shots of the five-star guns that never seem to 
 RAPID_GUNS = ("duals", "rifle", "lmg")
 TWICE = ("shotgun", "jack_shotgun")
 ECHO = 0.12  # seconds from a five-star shotgun's shot to its free second one
+# (chance, times the damage) for the guns that fire one round at a time without a blast: they have no crowd to hit
+CRITS = {"pistol": (0.15, 2.0), "deagle": (0.2, 2.5), "magnum": (0.25, 3.0), "sniper": (0.35, 3.0)}
 PERK_PRICE = 10  # the last star costs this many first steps: it buys the trick
 TIER_PRICES = (12, 15, 18, 22, 28)  # the second set of stars, in first steps
 RPG_TIER_PRICES = (40_000, 60_000, 90_000, 130_000, 180_000)

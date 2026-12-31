@@ -11,7 +11,7 @@ import pygame
 import config
 from engine import asset_manager as assets, audio
 from systems import items, throwables
-from systems.weapons import PERKS, TWICE, WEAPONS, Gun, WeaponSpec
+from systems.weapons import CRITS, PERKS, TWICE, WEAPONS, Gun, WeaponSpec
 from systems.world import World
 from ui.widgets import (ALERT, AMBER, ARMOR, BLOOD, BONE, DIM, EDGE, INK, PANEL, RAISED, SICK, button,
                         draw_bar, draw_stars, draw_text, plate, shade, wrap)
@@ -21,14 +21,14 @@ STARRED = ("scope", "accuracy", "magazine", "pouch")  # equipment rated in stars
 GUN_NOTES = {
     "pistol": "Reliable sidearm. Never runs out of ammo.",
     "duals": "A pistol in each hand. Hold the trigger and spray.",
-    "deagle": "Heavy pistol round that passes through one body.",
+    "deagle": "Heavy pistol round that goes through one body.",
     "magnum": "Six slow shots that hit very hard.",
     "smg": "Sprays fast. Best against runners.",
     "shotgun": "Eight pellets. Brutal up close, weak far away.",
     "jack_shotgun": "Automatic shotgun. Hold the trigger and clear a doorway.",
     "rifle": "Hard-hitting automatic that passes through one body.",
     "lmg": "A belt of 100 rounds. Slow to reload, hard to stop.",
-    "sniper": "Laser guide. The round goes through every zombie in line.",
+    "sniper": "Laser guide. Goes through every zombie in line.",
     "flamethrower": "Short range. Sets a whole crowd on fire.",
     "rpg": "One rocket, one explosion. Its damage comes from the second set of stars.",
 }
@@ -358,6 +358,9 @@ class ShopView:
             gun = player.owned(spec.name)
             name, picture = spec.name, spec.key
             note = GUN_NOTES[spec.key]
+            if spec.key in CRITS:
+                chance, times = CRITS[spec.key]
+                note += f" {chance:.0%} crit x{times:g}."
             if offer.kind == "ammo":
                 name, picture, note = f"{spec.name} ammo", "ammo", f"A pack of {spec.reserve} rounds. No carry limit."
 
