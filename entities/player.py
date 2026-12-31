@@ -20,7 +20,11 @@ class Player:
         self.index = 0
         self.walk_time = 0.0
         self.since_hurt = 99.0
-        self.ghost = 0.0  # seconds left unseen and unhurt, after buying back
+        self.ghost = 0.0  # seconds left unseen and unhurt
+        self.vanisher = False  # can vanish with V
+        self.vanish_wait = 0.0  # seconds until it can again
+        self.deadeye = 0.0  # seconds left in which every shot is a double critical
+        self.boosts: dict[str, float] = {}  # the survivor's own multipliers, see systems/characters.py
         self.flash = 0.0  # muzzle flash seconds left
         self.money = 0
         self.character = None  # set by the World
@@ -29,7 +33,7 @@ class Player:
 
     @property
     def max_hp(self) -> float:
-        return config.PLAYER_HP + 25 * self.levels.get("health", 0)
+        return (config.PLAYER_HP + 25 * self.levels.get("health", 0)) * self.boosts.get("hp", 1.0)
 
     @property
     def speed(self) -> float:

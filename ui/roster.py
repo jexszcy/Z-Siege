@@ -19,7 +19,7 @@ BACK = pygame.Rect(config.WIDTH // 2 - 140, 640, 280, 50)
 
 
 def card(index: int) -> pygame.Rect:
-    return pygame.Rect(38 + index * 244, 150, 228, 470)
+    return pygame.Rect(38 + index * 244, 140, 228, 490)
 
 
 @cache
@@ -95,20 +95,20 @@ class RosterScene(Scene):
             edge = AMBER if i == self.selected else BONE if rect.collidepoint(mouse) else EDGE
             plate(screen, rect, RAISED if chosen else PANEL, edge, 3 if i == self.selected else 2)
             screen.set_clip(rect)
-            portrait(screen, character, (rect.centerx, rect.y + 122))
+            portrait(screen, character, (rect.centerx, rect.y + 116), height=200)
             screen.set_clip(None)
-            draw_text(screen, character.name, 30, (rect.centerx, rect.y + 252), face="title")
-            y = rect.y + 290
+            draw_text(screen, character.name, 30, (rect.centerx, rect.y + 236), face="title")
+            y = rect.y + 272
             for trait in character.traits:
                 for line in wrap(TRAITS[trait].note, rect.width - 24, 21):
                     draw_text(screen, line, 21, (rect.centerx, y), BONE)
-                    y += 23
-                y += 10
+                    y += 22
+                y += 5
             if not character.traits:
                 draw_text(screen, "No special traits", 21, (rect.centerx, y), DIM)
             label, color = ("Selected", SICK) if chosen else ("Click to select", BONE) if owned else (
                 f"{character.price} tags", AMBER if self.profile.tags >= character.price else DIM)
-            draw_text(screen, label, 30, (rect.centerx, rect.bottom - 30), color)
+            draw_text(screen, label, 30, (rect.centerx, rect.bottom - 24), color)
         if self.message:
             draw_text(screen, self.message, 24, (middle, 706), ALERT)
         button(screen, BACK, "Back  (Esc)", "plain", mouse)

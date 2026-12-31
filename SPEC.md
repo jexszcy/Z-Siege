@@ -182,16 +182,18 @@ starts again; run from source it opens the release page. Releases are made with 
   Hydra, The Warlord, The Lich (10 to 80, then round again). Each calls a horde of its own kind and has
   its own tricks (ground slam, leap, volleys, poison pools, blink, healing). At 35% health it enrages:
   faster, harder, tricks come more often. Data: `systems/bosses.py`.
-- Dog tags: each cleared wave gives 10 + 2 x wave, boss waves 100 more. They buy survivors, saved in
+- Dog tags: each cleared wave gives 5 + wave, boss waves 50 more. They buy survivors, saved in
   `%APPDATA%\Z-Siege\save.json`. Press C on the title screen.
 
   | Survivor | Price | Traits |
   |---|---|---|
   | Survivor | free | none |
-  | Gunslinger | 800 | starts with the Colt Python, quick hands maxed |
-  | Juggernaut | 1200 | 200 armor worn from the start, 200 health |
-  | Marksman | 1300 | starts with the Remington 700, scope maxed |
-  | Demolitionist | 1400 | 2 frags, 1 cluster, 2 mines each wave, speed maxed |
+  | Gunslinger | 1200 | Colt Python, quick hands and tool belt maxed, every barricade repaired each wave, barbed wire 30% stronger and longer lasting |
+  | Juggernaut | 1800 | 260 health and armor, both refilled each wave, heals 4x faster, Desert Eagle, drum mag maxed |
+  | Marksman | 1950 | Remington 700, scope maxed, V: unseen and unhurt 5 s every 30 s, every shot a double critical meanwhile |
+  | Demolitionist | 6000 | RPG, frags, clusters and mines filled up each wave, explosives 30% harder, speed maxed |
+
+  In a quest each tenth of the job counts as a wave.
 - Five stars unlock a trick on every gun (the last star costs ten first steps):
   SIG P226: the last round of a magazine explodes like a frag grenade. Dual Berettas: 1700 rounds a minute.
   Desert Eagle: the damage of a 2-star Remington 700. Colt Python: fires the shotgun's blast. MP5K: a 100-round

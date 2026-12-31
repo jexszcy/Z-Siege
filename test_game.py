@@ -1091,12 +1091,14 @@ def test_survivors_and_save() -> None:
     assert all(c.price == sum(characters.TRAITS[t].cost for t in c.traits) > 0 for c in characters.ROSTER[1:])
 
     tank = World(GameMap("forest", seed=1), seed=1, character="juggernaut")
-    assert tank.player.armor == tank.player.max_armor == 2 * config.ARMOR_POINTS and tank.player.hp == 200
+    assert tank.player.armor == tank.player.max_armor == tank.player.hp == tank.player.max_hp == 260
     bomber = World(GameMap("forest", seed=1), seed=1, character="demolitionist")
-    bomber.skip_break()
-    bomber.update(DT, Controls())
-    assert bomber.player.throwables == {"frag": 2, "cluster": 1, "mine": 2}
-    assert World(GameMap("forest", seed=1), seed=1, character="marksman").player.gun.spec.key == "sniper"
+    assert bomber.player.throwables == {"frag": 5, "cluster": 5, "mine": 5} and bomber.player.gun.spec.key == "rpg"
+    sharp = World(GameMap("forest", seed=1), seed=1, character="marksman")
+    assert sharp.player.gun.spec.key == "sniper"
+    sharp.act(0, "vanish")
+    sharp.update(DT, Controls(aim=sharp.player.pos + Vector2(100, 0), fire_pressed=True))
+    assert sharp.player.ghost and sharp.bullets[0].crit and not sharp.touchable()
 
     Path(os.environ["ZSIEGE_SAVE"]).write_text("{not json")
     profile = Profile.load()

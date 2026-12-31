@@ -216,6 +216,9 @@ class Quest:
         if rage <= self.rage:
             return
         self.rage = rage
+        for player in world.players:  # a quest's stand-in for a new wave
+            if not player.gone:
+                world.resupply(player)
         if self.level:
             for zombie in world.zombies:
                 self.toughen(world, zombie, fresh=False)
@@ -557,7 +560,7 @@ class Bosses(Quest):
             for player in world.players:
                 if not player.gone:  # every round starts fresh
                     player.hp = player.max_hp
-                    characters.restock(player.character, player)
+                    world.resupply(player)
             return
         world.wave_time += dt
         if any(z.boss and not z.dead for z in world.zombies):

@@ -231,6 +231,8 @@ class PlayScene(Scene):
             self.act("cycle_throwable")
         elif key == pygame.K_q:
             self.act("pick_up")
+        elif key == pygame.K_v:
+            self.act("vanish")
         else:
             slot = 9 if key == pygame.K_0 else key - pygame.K_1
             if 0 <= slot < len(self.world.player.guns):

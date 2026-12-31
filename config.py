@@ -30,6 +30,9 @@ BUYBACK_ARM = 0.4  # the prompt ignores input this long, so a click still going 
 BUYBACK_ANIM = 1.2  # seconds of the way back
 BUYBACK_BLAST = 170.0  # px: the dead this close burst as you land
 GHOST_TIME = 5.0  # seconds unseen and unhurt after it
+VANISH_TIME = 5.0  # the marksman's V: seconds unseen
+VANISH_EVERY = 30.0  # from one vanishing to the next
+VANISH_CRIT = 2.0  # times the gun's critical damage meanwhile; every shot is one
 
 ARMOR_POINTS = 100.0
 ARMOR_SOAK = 0.7  # share of each hit the vest takes while it lasts

@@ -137,6 +137,10 @@ def draw_hud(screen: pygame.Surface, world: World) -> None:
     _slots(screen, world)
     _throwable(screen, world)
     _boss_bar(screen, world)
+    if world.player.vanisher:
+        wait = world.player.vanish_wait
+        draw_text(screen, f"V: vanish in {math.ceil(wait)}s" if wait else "V: vanish ready", 22,
+                  (20, VITALS.bottom + 16), BONE if wait else ARMOR, "midleft")
     if world.player.ghost:
         draw_text(screen, f"INVISIBLE  {math.ceil(world.player.ghost)}", 28, (config.WIDTH // 2, config.HEIGHT // 2 - 90),
                   ARMOR, face="title")

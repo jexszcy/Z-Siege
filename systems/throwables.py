@@ -91,7 +91,7 @@ def strength(player, key: str) -> float:
     step = WIRE_DAMAGE_STEP if key == "wire" else config.STAR_DAMAGE
     level = stars(player, key)
     first = 1 + step * (min(level, config.MAX_STARS) - 1)
-    return first * (1 + config.TIER_STEP * max(0, level - config.MAX_STARS))
+    return first * (1 + config.TIER_STEP * max(0, level - config.MAX_STARS)) * player.boosts.get(key, 1.0)
 
 
 def width(player, key: str) -> float:
@@ -105,7 +105,8 @@ def slowing(player, key: str) -> bool:
 
 
 def wire_life(player) -> float:
-    return WIRE_LIFE + WIRE_LIFE_STEP * (player.levels.get("wire", 0) + player.levels.get("wire_slow", 0))
+    stars_bought = player.levels.get("wire", 0) + player.levels.get("wire_slow", 0)
+    return (WIRE_LIFE + WIRE_LIFE_STEP * stars_bought) * player.boosts.get("wire_life", 1.0)
 
 
 def upgrade_price(player, key: str) -> int | None:

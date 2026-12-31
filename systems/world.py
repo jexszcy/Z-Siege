@@ -58,7 +58,8 @@ class World:
     """
 
     ACTIONS = ("reload", "switch", "buy_gun", "buy_ammo", "upgrade_gun", "buy_item", "buy_throwable",
-               "upgrade_gear", "hand_over", "pick_up", "cycle_throwable", "throw", "skip_break", "buy_back")
+               "upgrade_gear", "hand_over", "pick_up", "cycle_throwable", "throw", "skip_break", "buy_back",
+               "vanish")
     PLACES = ((0, 0), (72, 0), (-72, 0), (0, 72))  # where a team starts, around the middle
 
     def __init__(self, game_map: GameMap, seed: int | None = None, character: str = "survivor",
@@ -463,6 +464,21 @@ class World:
         self.zombies = [z for z in self.zombies if not z.dead]
         self.born = [z for z in self.born if not z.dead]
 
+    def vanish(self) -> None:
+        """The marksman's trick: unseen for a few seconds, and every shot a double critical."""
+        player = self.player
+        if not player.vanisher or player.vanish_wait:
+            return
+        player.ghost = max(player.ghost, config.VANISH_TIME)
+        player.deadeye = config.VANISH_TIME
+        player.vanish_wait = config.VANISH_EVERY
+        self.events.append("throw")
+
+    def resupply(self, player: Player) -> None:
+        """What a survivor gets back with each wave."""
+        lent = [c.lent for c in self.companions if c.owner is player and c.lent]
+        characters.restock(player.character, player, self.barricades, lent)
+
     # -- simulation ------------------------------------------------------
 
     def update(self, dt: float, *controls: Controls) -> None:
@@ -555,7 +571,7 @@ class World:
                     if not player.gone:  # every wave patches people up a little and restocks them
                         player.hp = min(player.max_hp, player.hp + player.max_hp * config.WAVE_HEAL) \
                             if player.hp > 0 else player.max_hp / 2
-                        characters.restock(player.character, player)
+                        self.resupply(player)
                 self.events.append("wave")
                 if waves.rage(self.wave):
                     self.events.append("rage")  # the dead go wild for this one
@@ -695,9 +711,12 @@ class World:
         player = self.player
         player.since_hurt += dt
         player.ghost = max(0.0, player.ghost - dt)
+        player.deadeye = max(0.0, player.deadeye - dt)
+        player.vanish_wait = max(0.0, player.vanish_wait - dt)
         player.flash = max(0.0, player.flash - dt)
-        if player.since_hurt > config.REGEN_DELAY:
-            player.hp = min(player.max_hp, player.hp + config.REGEN_RATE * dt)
+        mend = player.boosts.get("regen", 1.0)
+        if player.since_hurt > config.REGEN_DELAY / (2 if mend > 1 else 1):
+            player.hp = min(player.max_hp, player.hp + config.REGEN_RATE * mend * dt)
 
         moving = controls.move.length_squared() > 0
         before = Vector2(player.pos)
@@ -743,7 +762,7 @@ class World:
     def _volley(self, gun: Gun, offsets: list[float], shooter: Player | Companion, owner: Player) -> None:
         origin = shooter.pos + gun.side() * heading(shooter.angle + math.pi / 2)
         bullets = [Bullet(origin, shooter.angle + offset, gun.shot, gun.damage_scale) for offset in offsets]
-        self._arm_rounds(gun, bullets, owner)
+        self._arm_rounds(gun, bullets, owner, sure=shooter is owner and owner.deadeye > 0)
         self.bullets += bullets
         if gun.spec.style == "bullet":
             self.casings.append(Casing(shooter.pos + heading(shooter.angle) * 18, shooter.angle))
@@ -810,14 +829,17 @@ class World:
         if offsets is not None:
             self._volley(gun, offsets, friend, owner)
 
-    def _arm_rounds(self, gun: Gun, bullets: list[Bullet], owner: Player) -> None:
+    def _arm_rounds(self, gun: Gun, bullets: list[Bullet], owner: Player, sure: bool = False) -> None:
         """What the stars add to the rounds just fired."""
         key = gun.spec.key
         for bullet in bullets:
             bullet.owner = owner
+            bullet.scale *= owner.boosts.get(key, 1.0)
             if key == "rpg":  # every star of the first set widens the blast
                 bullet.blast *= 1 + config.RADIUS_STEP * (min(gun.stars, config.MAX_STARS) - 1)
         chance, times = CRITS.get(key, (0.0, 1.0))
+        if sure:  # a gun with no critical hit of its own takes the pistol's, doubled like the rest
+            chance, times = 1.0, CRITS.get(key, CRITS["pistol"])[1] * config.VANISH_CRIT
         for bullet in bullets:
             if chance and self.rng.random() < chance:
                 bullet.scale *= times
@@ -1349,13 +1371,19 @@ class World:
         self.zombies = [z for z in self.zombies if not z.dead]
 
     def _wander(self, zombie: Zombie, dt: float) -> None:
-        """Nobody in sight: it shuffles round in circles until there is."""
+        """Nobody in sight: it roams, turning whenever the fancy takes it."""
         zombie.attacking = False
+        zombie.slam = zombie.lunge = 0.0  # whatever it was about to do, it has lost the thread
+        zombie.charge = "ready"
         zombie.anim += dt * 0.5
         zombie.rising = max(0.0, zombie.rising - dt)
-        if not (zombie.rising or zombie.airborne):
-            zombie.angle += zombie.flank * dt * 2
-            self.move(zombie.pos, heading(zombie.angle) * zombie.speed * 0.25 * dt, zombie.girth)
+        if zombie.rising:
+            return
+        zombie.roam -= dt
+        if zombie.roam <= 0:
+            zombie.roam = self.rng.uniform(0.5, 2.0)
+            zombie.angle = self.rng.uniform(-math.pi, math.pi)
+        self.move(zombie.pos, heading(zombie.angle) * zombie.speed * zombie.pace * 0.5 * dt, zombie.girth)
 
     def _think(self, zombie: Zombie, dt: float) -> None:
         kind, player = zombie.kind, self.player

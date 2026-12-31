@@ -80,7 +80,7 @@ def _key(table: dict):
 
 
 ARGUMENTS = {  # one check per argument of each World action
-    "reload": (), "pick_up": (), "cycle_throwable": (), "skip_break": (),
+    "reload": (), "pick_up": (), "cycle_throwable": (), "skip_break": (), "vanish": (),
     "switch": (lambda value: int(_number(value, 20)),),
     "buy_gun": (_gun,), "buy_ammo": (_gun,), "upgrade_gun": (_gun,),
     "buy_item": (_key(items.BY_KEY),), "buy_throwable": (_key(throwables.BY_KEY),),
